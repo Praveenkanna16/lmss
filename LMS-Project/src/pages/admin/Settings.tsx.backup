@@ -1,0 +1,784 @@
+import React, { useState } from 'react';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { Label } from '@/components/ui/label';
+import { Switch } from '@/components/ui/switch';
+import {
+  Settings,
+  Save,
+  RefreshCw,
+  AlertCircle,
+  Loader2,
+  Server,
+  Database,
+  Shield,
+  Bell,
+  Mail,
+  Globe,
+  CreditCard,
+  Video,
+  Users,
+  Key,
+  Eye,
+  EyeOff,
+} from 'lucide-react';
+
+interface SystemConfig {
+  general: {
+    platformName: string;
+    platformDescription: string;
+    supportEmail: string;
+    maintenanceMode: boolean;
+    allowRegistration: boolean;
+    maxUsersPerCourse: number;
+  };
+  security: {
+    enableTwoFactor: boolean;
+    sessionTimeout: number;
+    passwordMinLength: number;
+    requireStrongPasswords: boolean;
+    allowPasswordReset: boolean;
+    enableRateLimiting: boolean;
+  };
+  notifications: {
+    emailNotifications: boolean;
+    pushNotifications: boolean;
+    smsNotifications: boolean;
+    notificationFrequency: 'immediate' | 'daily' | 'weekly';
+  };
+  payments: {
+    currency: string;
+    paymentMethods: string[];
+    enableAutoRefunds: boolean;
+    refundWindowDays: number;
+    commissionRate: number;
+  };
+  liveClasses: {
+    maxParticipants: number;
+    recordingEnabled: boolean;
+    chatEnabled: boolean;
+    whiteboardEnabled: boolean;
+    breakoutRoomsEnabled: boolean;
+  };
+}
+
+const SystemSettingsManagement: React.FC = () => {
+  const [config, setConfig] = useState<SystemConfig>({
+    general: {
+      platformName: 'LMS Platform',
+      platformDescription: 'Advanced Learning Management System',
+      supportEmail: 'support@lmsplatform.com',
+      maintenanceMode: false,
+      allowRegistration: true,
+      maxUsersPerCourse: 100,
+    },
+    security: {
+      enableTwoFactor: false,
+      sessionTimeout: 60,
+      passwordMinLength: 8,
+      requireStrongPasswords: true,
+      allowPasswordReset: true,
+      enableRateLimiting: true,
+    },
+    notifications: {
+      emailNotifications: true,
+      pushNotifications: true,
+      smsNotifications: false,
+      notificationFrequency: 'immediate',
+    },
+    payments: {
+      currency: 'INR',
+      paymentMethods: ['card', 'upi', 'netbanking'],
+      enableAutoRefunds: false,
+      refundWindowDays: 7,
+      commissionRate: 20,
+    },
+    liveClasses: {
+      maxParticipants: 50,
+      recordingEnabled: true,
+      chatEnabled: true,
+      whiteboardEnabled: true,
+      breakoutRoomsEnabled: false,
+    },
+  });
+
+  const [activeTab, setActiveTab] = useState('general');
+  const [isSaving, setIsSaving] = useState(false);
+
+  const handleSave = async () => {
+    setIsSaving(true);
+    try {
+      // API call to save system settings
+      console.log('Saving system configuration:', config);
+      await new Promise(resolve => setTimeout(resolve, 1000)); // Simulate API call
+    } catch (error) {
+      console.error('Failed to save settings:', error);
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleReset = () => {
+    // Reset to default settings
+    setConfig({
+      general: {
+        platformName: 'LMS Platform',
+        platformDescription: 'Advanced Learning Management System',
+        supportEmail: 'support@lmsplatform.com',
+        maintenanceMode: false,
+        allowRegistration: true,
+        maxUsersPerCourse: 100,
+      },
+      security: {
+        enableTwoFactor: false,
+        sessionTimeout: 60,
+        passwordMinLength: 8,
+        requireStrongPasswords: true,
+        allowPasswordReset: true,
+        enableRateLimiting: true,
+      },
+      notifications: {
+        emailNotifications: true,
+        pushNotifications: true,
+        smsNotifications: false,
+        notificationFrequency: 'immediate',
+      },
+      payments: {
+        currency: 'INR',
+        paymentMethods: ['card', 'upi', 'netbanking'],
+        enableAutoRefunds: false,
+        refundWindowDays: 7,
+        commissionRate: 20,
+      },
+      liveClasses: {
+        maxParticipants: 50,
+        recordingEnabled: true,
+        chatEnabled: true,
+        whiteboardEnabled: true,
+        breakoutRoomsEnabled: false,
+      },
+    });
+  };
+
+  const updateConfig = (section: keyof SystemConfig, field: string, value: any) => {
+    setConfig(prev => ({
+      ...prev,
+      [section]: {
+        ...prev[section],
+        [field]: value,
+      },
+    }));
+  };
+
+  return (
+    <div className='min-h-screen bg-gradient-to-br from-slate-900 via-gray-900 to-black p-6'>
+      {/* Header */}
+      <div className='mb-8'>
+        <div className='bg-gradient-to-br from-slate-800 via-purple-800 to-slate-900 rounded-2xl p-8 text-white shadow-2xl relative overflow-hidden'>
+          <div className='absolute inset-0 bg-[radial-gradient(circle_at_center,_rgba(255,255,255,0.1)_0%,_transparent_70%)]'></div>
+          <div className='flex items-center justify-between relative z-10'>
+            <div>
+              <h1 className='text-3xl font-bold mb-2'>System Settings</h1>
+              <p className='text-slate-200 text-lg'>Configure platform settings and preferences</p>
+            </div>
+            <div className='hidden md:block'>
+              <div className='w-20 h-20 bg-white/10 rounded-full flex items-center justify-center backdrop-blur-sm'>
+                <Settings className='w-10 h-10 text-white' />
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Settings Tabs */}
+      <Card className='border-0 shadow-xl bg-gray-800/90 backdrop-blur-sm mb-6'>
+        <CardContent className='p-6'>
+          <div className='flex flex-wrap gap-4'>
+            {[
+              { id: 'general', label: 'General', icon: Globe },
+              { id: 'security', label: 'Security', icon: Shield },
+              { id: 'notifications', label: 'Notifications', icon: Bell },
+              { id: 'payments', label: 'Payments', icon: CreditCard },
+              { id: 'liveClasses', label: 'Live Classes', icon: Video },
+            ].map(tab => (
+              <Button
+                key={tab.id}
+                variant={activeTab === tab.id ? 'default' : 'outline'}
+                className={`${
+                  activeTab === tab.id
+                    ? 'bg-blue-600 hover:bg-blue-700'
+                    : 'border-gray-600 text-gray-300 hover:bg-gray-700'
+                }`}
+                onClick={() => {
+                  setActiveTab(tab.id);
+                }}
+              >
+                <tab.icon className='w-4 h-4 mr-2' />
+                {tab.label}
+              </Button>
+            ))}
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Settings Content */}
+      <div className='space-y-6'>
+        {/* General Settings */}
+        {activeTab === 'general' && (
+          <Card className='border-0 shadow-xl bg-gray-800/90 backdrop-blur-sm'>
+            <CardHeader>
+              <CardTitle className='text-white'>General Settings</CardTitle>
+              <CardDescription className='text-gray-300'>
+                Basic platform configuration and preferences
+              </CardDescription>
+            </CardHeader>
+            <CardContent className='space-y-6'>
+              <div className='grid grid-cols-1 md:grid-cols-2 gap-6'>
+                <div>
+                  <Label htmlFor='platformName' className='text-gray-300'>
+                    Platform Name
+                  </Label>
+                  <Input
+                    id='platformName'
+                    value={config.general.platformName}
+                    onChange={e => {
+                      updateConfig('general', 'platformName', e.target.value);
+                    }}
+                    className='bg-gray-700 border-gray-600 text-white mt-1'
+                  />
+                </div>
+                <div>
+                  <Label htmlFor='supportEmail' className='text-gray-300'>
+                    Support Email
+                  </Label>
+                  <Input
+                    id='supportEmail'
+                    type='email'
+                    value={config.general.supportEmail}
+                    onChange={e => {
+                      updateConfig('general', 'supportEmail', e.target.value);
+                    }}
+                    className='bg-gray-700 border-gray-600 text-white mt-1'
+                  />
+                </div>
+              </div>
+
+              <div>
+                <Label htmlFor='platformDescription' className='text-gray-300'>
+                  Platform Description
+                </Label>
+                <Input
+                  id='platformDescription'
+                  value={config.general.platformDescription}
+                  onChange={e => {
+                    updateConfig('general', 'platformDescription', e.target.value);
+                  }}
+                  className='bg-gray-700 border-gray-600 text-white mt-1'
+                />
+              </div>
+
+              <div className='grid grid-cols-1 md:grid-cols-2 gap-6'>
+                <div className='flex items-center justify-between'>
+                  <div>
+                    <Label className='text-gray-300'>Maintenance Mode</Label>
+                    <p className='text-sm text-gray-400'>Temporarily disable platform access</p>
+                  </div>
+                  <Switch
+                    checked={config.general.maintenanceMode}
+                    onCheckedChange={checked => {
+                      updateConfig('general', 'maintenanceMode', checked);
+                    }}
+                  />
+                </div>
+
+                <div className='flex items-center justify-between'>
+                  <div>
+                    <Label className='text-gray-300'>Allow Registration</Label>
+                    <p className='text-sm text-gray-400'>Enable new user registration</p>
+                  </div>
+                  <Switch
+                    checked={config.general.allowRegistration}
+                    onCheckedChange={checked => {
+                      updateConfig('general', 'allowRegistration', checked);
+                    }}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <Label htmlFor='maxUsersPerCourse' className='text-gray-300'>
+                  Max Users Per Course
+                </Label>
+                <Input
+                  id='maxUsersPerCourse'
+                  type='number'
+                  value={config.general.maxUsersPerCourse}
+                  onChange={e => {
+                    updateConfig('general', 'maxUsersPerCourse', parseInt(e.target.value));
+                  }}
+                  className='bg-gray-700 border-gray-600 text-white mt-1'
+                />
+              </div>
+            </CardContent>
+          </Card>
+        )}
+
+        {/* Security Settings */}
+        {activeTab === 'security' && (
+          <Card className='border-0 shadow-xl bg-gray-800/90 backdrop-blur-sm'>
+            <CardHeader>
+              <CardTitle className='text-white'>Security Settings</CardTitle>
+              <CardDescription className='text-gray-300'>
+                Configure security policies and authentication
+              </CardDescription>
+            </CardHeader>
+            <CardContent className='space-y-6'>
+              <div className='grid grid-cols-1 md:grid-cols-2 gap-6'>
+                <div className='flex items-center justify-between'>
+                  <div>
+                    <Label className='text-gray-300'>Two-Factor Authentication</Label>
+                    <p className='text-sm text-gray-400'>Require 2FA for all users</p>
+                  </div>
+                  <Switch
+                    checked={config.security.enableTwoFactor}
+                    onCheckedChange={checked => {
+                      updateConfig('security', 'enableTwoFactor', checked);
+                    }}
+                  />
+                </div>
+
+                <div className='flex items-center justify-between'>
+                  <div>
+                    <Label className='text-gray-300'>Rate Limiting</Label>
+                    <p className='text-sm text-gray-400'>Enable API rate limiting</p>
+                  </div>
+                  <Switch
+                    checked={config.security.enableRateLimiting}
+                    onCheckedChange={checked => {
+                      updateConfig('security', 'enableRateLimiting', checked);
+                    }}
+                  />
+                </div>
+
+                <div className='flex items-center justify-between'>
+                  <div>
+                    <Label className='text-gray-300'>Strong Passwords</Label>
+                    <p className='text-sm text-gray-400'>Enforce password complexity</p>
+                  </div>
+                  <Switch
+                    checked={config.security.requireStrongPasswords}
+                    onCheckedChange={checked => {
+                      updateConfig('security', 'requireStrongPasswords', checked);
+                    }}
+                  />
+                </div>
+
+                <div className='flex items-center justify-between'>
+                  <div>
+                    <Label className='text-gray-300'>Password Reset</Label>
+                    <p className='text-sm text-gray-400'>Allow password reset requests</p>
+                  </div>
+                  <Switch
+                    checked={config.security.allowPasswordReset}
+                    onCheckedChange={checked => {
+                      updateConfig('security', 'allowPasswordReset', checked);
+                    }}
+                  />
+                </div>
+              </div>
+
+              <div className='grid grid-cols-1 md:grid-cols-2 gap-6'>
+                <div>
+                  <Label htmlFor='sessionTimeout' className='text-gray-300'>
+                    Session Timeout (minutes)
+                  </Label>
+                  <Input
+                    id='sessionTimeout'
+                    type='number'
+                    value={config.security.sessionTimeout}
+                    onChange={e => {
+                      updateConfig('security', 'sessionTimeout', parseInt(e.target.value));
+                    }}
+                    className='bg-gray-700 border-gray-600 text-white mt-1'
+                  />
+                </div>
+
+                <div>
+                  <Label htmlFor='passwordMinLength' className='text-gray-300'>
+                    Minimum Password Length
+                  </Label>
+                  <Input
+                    id='passwordMinLength'
+                    type='number'
+                    value={config.security.passwordMinLength}
+                    onChange={e => {
+                      updateConfig('security', 'passwordMinLength', parseInt(e.target.value));
+                    }}
+                    className='bg-gray-700 border-gray-600 text-white mt-1'
+                  />
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        )}
+
+        {/* Notifications Settings */}
+        {activeTab === 'notifications' && (
+          <Card className='border-0 shadow-xl bg-gray-800/90 backdrop-blur-sm'>
+            <CardHeader>
+              <CardTitle className='text-white'>Notification Settings</CardTitle>
+              <CardDescription className='text-gray-300'>
+                Configure notification preferences and delivery
+              </CardDescription>
+            </CardHeader>
+            <CardContent className='space-y-6'>
+              <div className='grid grid-cols-1 md:grid-cols-3 gap-6'>
+                <div className='flex items-center justify-between'>
+                  <div>
+                    <Label className='text-gray-300'>Email Notifications</Label>
+                    <p className='text-sm text-gray-400'>Send email alerts</p>
+                  </div>
+                  <Switch
+                    checked={config.notifications.emailNotifications}
+                    onCheckedChange={checked => {
+                      updateConfig('notifications', 'emailNotifications', checked);
+                    }}
+                  />
+                </div>
+
+                <div className='flex items-center justify-between'>
+                  <div>
+                    <Label className='text-gray-300'>Push Notifications</Label>
+                    <p className='text-sm text-gray-400'>Browser push alerts</p>
+                  </div>
+                  <Switch
+                    checked={config.notifications.pushNotifications}
+                    onCheckedChange={checked => {
+                      updateConfig('notifications', 'pushNotifications', checked);
+                    }}
+                  />
+                </div>
+
+                <div className='flex items-center justify-between'>
+                  <div>
+                    <Label className='text-gray-300'>SMS Notifications</Label>
+                    <p className='text-sm text-gray-400'>Text message alerts</p>
+                  </div>
+                  <Switch
+                    checked={config.notifications.smsNotifications}
+                    onCheckedChange={checked => {
+                      updateConfig('notifications', 'smsNotifications', checked);
+                    }}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <Label className='text-gray-300'>Notification Frequency</Label>
+                <Select
+                  value={config.notifications.notificationFrequency}
+                  onValueChange={value => {
+                    updateConfig('notifications', 'notificationFrequency', value);
+                  }}
+                >
+                  <SelectTrigger className='bg-gray-700 border-gray-600 text-white mt-1'>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value='immediate'>Immediate</SelectItem>
+                    <SelectItem value='daily'>Daily Digest</SelectItem>
+                    <SelectItem value='weekly'>Weekly Summary</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </CardContent>
+          </Card>
+        )}
+
+        {/* Payments Settings */}
+        {activeTab === 'payments' && (
+          <Card className='border-0 shadow-xl bg-gray-800/90 backdrop-blur-sm'>
+            <CardHeader>
+              <CardTitle className='text-white'>Payment Settings</CardTitle>
+              <CardDescription className='text-gray-300'>
+                Configure payment processing and policies
+              </CardDescription>
+            </CardHeader>
+            <CardContent className='space-y-6'>
+              <div>
+                <Label htmlFor='currency' className='text-gray-300'>
+                  Default Currency
+                </Label>
+                <Select
+                  value={config.payments.currency}
+                  onValueChange={value => {
+                    updateConfig('payments', 'currency', value);
+                  }}
+                >
+                  <SelectTrigger className='bg-gray-700 border-gray-600 text-white mt-1'>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value='INR'>Indian Rupee (INR)</SelectItem>
+                    <SelectItem value='USD'>US Dollar (USD)</SelectItem>
+                    <SelectItem value='EUR'>Euro (EUR)</SelectItem>
+                    <SelectItem value='GBP'>British Pound (GBP)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className='grid grid-cols-1 md:grid-cols-2 gap-6'>
+                <div className='flex items-center justify-between'>
+                  <div>
+                    <Label className='text-gray-300'>Auto Refunds</Label>
+                    <p className='text-sm text-gray-400'>Automatically process refunds</p>
+                  </div>
+                  <Switch
+                    checked={config.payments.enableAutoRefunds}
+                    onCheckedChange={checked => {
+                      updateConfig('payments', 'enableAutoRefunds', checked);
+                    }}
+                  />
+                </div>
+
+                <div>
+                  <Label htmlFor='commissionRate' className='text-gray-300'>
+                    Platform Commission (%)
+                  </Label>
+                  <Input
+                    id='commissionRate'
+                    type='number'
+                    value={config.payments.commissionRate}
+                    onChange={e => {
+                      updateConfig('payments', 'commissionRate', parseInt(e.target.value));
+                    }}
+                    className='bg-gray-700 border-gray-600 text-white mt-1'
+                  />
+                </div>
+              </div>
+
+              <div>
+                <Label htmlFor='refundWindowDays' className='text-gray-300'>
+                  Refund Window (days)
+                </Label>
+                <Input
+                  id='refundWindowDays'
+                  type='number'
+                  value={config.payments.refundWindowDays}
+                  onChange={e => {
+                    updateConfig('payments', 'refundWindowDays', parseInt(e.target.value));
+                  }}
+                  className='bg-gray-700 border-gray-600 text-white mt-1'
+                />
+              </div>
+
+              <div>
+                <Label className='text-gray-300'>Enabled Payment Methods</Label>
+                <div className='flex gap-2 mt-2 flex-wrap'>
+                  {['card', 'upi', 'netbanking', 'wallet'].map(method => (
+                    <Badge
+                      key={method}
+                      className={`cursor-pointer ${
+                        config.payments.paymentMethods.includes(method)
+                          ? 'bg-green-600 hover:bg-green-700'
+                          : 'bg-gray-600 hover:bg-gray-700'
+                      }`}
+                      onClick={() => {
+                        const methods = config.payments.paymentMethods.includes(method)
+                          ? config.payments.paymentMethods.filter(m => m !== method)
+                          : [...config.payments.paymentMethods, method];
+                        updateConfig('payments', 'paymentMethods', methods);
+                      }}
+                    >
+                      {method.charAt(0).toUpperCase() + method.slice(1)}
+                    </Badge>
+                  ))}
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        )}
+
+        {/* Live Classes Settings */}
+        {activeTab === 'liveClasses' && (
+          <Card className='border-0 shadow-xl bg-gray-800/90 backdrop-blur-sm'>
+            <CardHeader>
+              <CardTitle className='text-white'>Live Classes Settings</CardTitle>
+              <CardDescription className='text-gray-300'>
+                Configure live class features and limitations
+              </CardDescription>
+            </CardHeader>
+            <CardContent className='space-y-6'>
+              <div className='grid grid-cols-1 md:grid-cols-2 gap-6'>
+                <div className='flex items-center justify-between'>
+                  <div>
+                    <Label className='text-gray-300'>Recording Enabled</Label>
+                    <p className='text-sm text-gray-400'>Auto-record all live classes</p>
+                  </div>
+                  <Switch
+                    checked={config.liveClasses.recordingEnabled}
+                    onCheckedChange={checked => {
+                      updateConfig('liveClasses', 'recordingEnabled', checked);
+                    }}
+                  />
+                </div>
+
+                <div className='flex items-center justify-between'>
+                  <div>
+                    <Label className='text-gray-300'>Chat Enabled</Label>
+                    <p className='text-sm text-gray-400'>Allow student-teacher chat</p>
+                  </div>
+                  <Switch
+                    checked={config.liveClasses.chatEnabled}
+                    onCheckedChange={checked => {
+                      updateConfig('liveClasses', 'chatEnabled', checked);
+                    }}
+                  />
+                </div>
+
+                <div className='flex items-center justify-between'>
+                  <div>
+                    <Label className='text-gray-300'>Whiteboard</Label>
+                    <p className='text-sm text-gray-400'>Interactive whiteboard feature</p>
+                  </div>
+                  <Switch
+                    checked={config.liveClasses.whiteboardEnabled}
+                    onCheckedChange={checked => {
+                      updateConfig('liveClasses', 'whiteboardEnabled', checked);
+                    }}
+                  />
+                </div>
+
+                <div className='flex items-center justify-between'>
+                  <div>
+                    <Label className='text-gray-300'>Breakout Rooms</Label>
+                    <p className='text-sm text-gray-400'>Small group discussion rooms</p>
+                  </div>
+                  <Switch
+                    checked={config.liveClasses.breakoutRoomsEnabled}
+                    onCheckedChange={checked => {
+                      updateConfig('liveClasses', 'breakoutRoomsEnabled', checked);
+                    }}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <Label htmlFor='maxParticipants' className='text-gray-300'>
+                  Max Participants per Class
+                </Label>
+                <Input
+                  id='maxParticipants'
+                  type='number'
+                  value={config.liveClasses.maxParticipants}
+                  onChange={e => {
+                    updateConfig('liveClasses', 'maxParticipants', parseInt(e.target.value));
+                  }}
+                  className='bg-gray-700 border-gray-600 text-white mt-1'
+                />
+              </div>
+            </CardContent>
+          </Card>
+        )}
+      </div>
+
+      {/* Save/Reset Actions */}
+      <Card className='border-0 shadow-xl bg-gray-800/90 backdrop-blur-sm mt-6'>
+        <CardContent className='p-6'>
+          <div className='flex items-center justify-between'>
+            <div>
+              <h3 className='text-white font-medium'>System Configuration</h3>
+              <p className='text-gray-400 text-sm'>Changes will affect all platform users</p>
+            </div>
+            <div className='flex gap-4'>
+              <Button
+                variant='outline'
+                onClick={handleReset}
+                className='border-gray-600 text-gray-300 hover:bg-gray-700'
+              >
+                <RefreshCw className='w-4 h-4 mr-2' />
+                Reset to Defaults
+              </Button>
+              <Button
+                onClick={handleSave}
+                disabled={isSaving}
+                className='bg-green-600 hover:bg-green-700'
+              >
+                {isSaving ? (
+                  <Loader2 className='w-4 h-4 mr-2 animate-spin' />
+                ) : (
+                  <Save className='w-4 h-4 mr-2' />
+                )}
+                Save Changes
+              </Button>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* System Status */}
+      <Card className='border-0 shadow-xl bg-gray-800/90 backdrop-blur-sm mt-6'>
+        <CardHeader>
+          <CardTitle className='text-white'>System Status</CardTitle>
+          <CardDescription className='text-gray-300'>
+            Current system health and performance
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div className='grid grid-cols-1 md:grid-cols-4 gap-6'>
+            <div className='bg-gradient-to-br from-green-900/50 to-green-800/50 rounded-xl p-6 border border-green-700'>
+              <div className='flex items-center justify-between'>
+                <div>
+                  <p className='text-sm font-medium text-green-300 mb-1'>Database</p>
+                  <p className='text-2xl font-bold text-white'>Connected</p>
+                </div>
+                <Database className='w-8 h-8 text-green-400' />
+              </div>
+            </div>
+
+            <div className='bg-gradient-to-br from-blue-900/50 to-blue-800/50 rounded-xl p-6 border border-blue-700'>
+              <div className='flex items-center justify-between'>
+                <div>
+                  <p className='text-sm font-medium text-blue-300 mb-1'>API Server</p>
+                  <p className='text-2xl font-bold text-white'>Online</p>
+                </div>
+                <Server className='w-8 h-8 text-blue-400' />
+              </div>
+            </div>
+
+            <div className='bg-gradient-to-br from-purple-900/50 to-purple-800/50 rounded-xl p-6 border border-purple-700'>
+              <div className='flex items-center justify-between'>
+                <div>
+                  <p className='text-sm font-medium text-purple-300 mb-1'>Payment Gateway</p>
+                  <p className='text-2xl font-bold text-white'>Ready</p>
+                </div>
+                <CreditCard className='w-8 h-8 text-purple-400' />
+              </div>
+            </div>
+
+            <div className='bg-gradient-to-br from-orange-900/50 to-orange-800/50 rounded-xl p-6 border border-orange-700'>
+              <div className='flex items-center justify-between'>
+                <div>
+                  <p className='text-sm font-medium text-orange-300 mb-1'>Live Classes</p>
+                  <p className='text-2xl font-bold text-white'>Available</p>
+                </div>
+                <Video className='w-8 h-8 text-orange-400' />
+              </div>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+    </div>
+  );
+};
+
+export default SystemSettingsManagement;

@@ -1,0 +1,994 @@
+import {
+  User,
+  Batch,
+  Course,
+  Payment,
+  DashboardStats,
+  Assessment,
+  Progress,
+  ProgressStats,
+  BatchProgress
+} from '@/types';
+
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5001/api';
+
+class ApiService {
+class ApiService {
+  private interface ApiResponse<T> {
+    success: boolean;
+    data?: T;
+    error?: string;
+    status?: number;
+  }
+
+  private async request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
+    const token = localStorage.getItem('genzed_token');
+
+    const config: RequestInit = {
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token && { Authorization: `Bearer ${token}` }),
+        ...options.headers,
+      },
+      ...options,
+    };
+
+    const url = `${API_BASE_URL}${endpoint}`;
+    console.log('🔄 API Request:', {
+      url,
+      method: options.method || 'GET',
+      headers: config.headers,
+      body: options.body
+    });
+
+    try {
+      const response = await fetch(url, config);
+      console.log('📥 API Response:', {
+        status: response.status,
+        statusText: response.statusText,
+        headers: Object.fromEntries(response.headers.entries())
+      });
+
+      if (!response.ok) {
+        const error: ApiResponse<never> = await response.json().catch(() => ({ 
+          success: false,
+          error: 'API request failed'
+        }));
+        console.error('❌ API Error Response:', error);
+
+        // For validation errors (400, 422), return the error instead of throwing
+        if (response.status === 400 || response.status === 422) {
+          return {
+            success: false,
+            error: error.error || 'Validation failed',
+            status: response.status
+          } as T;
+        }
+
+        // For server errors (500+), throw
+        throw new Error(error.error || `API request failed: ${response.statusText}`);
+      }
+
+      const data = await response.json();
+      console.log('✅ API Success Response:', data);
+      return data as T;
+    } catch (error: Error) {
+      console.error('💥 API Request Failed:', error);
+      throw error;
+    }
+  }
+
+  // Authentication
+  async login(email: string, password: string) {
+    try {
+      return await this.request<any>('/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ email, password }),
+      });
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async register(userData: { name: string; email: string; password: string; role?: string }) {
+    try {
+      return await this.request<any>('/auth/register', {
+        method: 'POST',
+        body: JSON.stringify(userData),
+      });
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async getMe() {
+    try {
+      const response = await this.request<{ data: User }>('/auth/me');
+      // Backend now returns { success: true, data: user }
+      return response.data;
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  // Student APIs
+  async getMyBatches() {
+    try {
+      return await this.request<Batch[]>('/batches/my-batches');
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async getMySchedule() {
+    try {
+      return await this.request<any[]>('/batches/upcoming-sessions');
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async getStudentDashboard() {
+    try {
+      const [batches, schedule, assessments] = await Promise.all([
+        this.getMyBatches(),
+        this.getMySchedule(),
+        this.getStudentAssessments()
+      ]);
+
+      const currentUser = await this.getMe();
+
+      return {
+        success: true,
+        data: {
+          user: currentUser,
+          stats: {
+            coursesEnrolled: batches.length,
+            coursesCompleted: 0, // Calculate from batches
+            totalStudyTime: 0, // Calculate from progress
+            averageScore: 0, // Calculate from assessments
+            certificates: [],
+            lastActive: new Date()
+          },
+          recentActivity: [], // Would need separate endpoint
+          upcomingClasses: schedule.slice(0, 5),
+          recommendations: [] // Would need AI recommendations endpoint
+        }
+      };
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  // Teacher APIs
+  async getTeacherDashboard() {
+    try {
+      const [batches, payments, assessments] = await Promise.all([
+        this.getMyTeacherBatches(),
+        this.getTeacherPayments(),
+        this.getMyAssessments()
+      ]);
+
+      const currentUser = await this.getMe();
+
+      return {
+        success: true,
+        data: {
+          totalEarnings: currentUser.totalEarnings || 0,
+          availableForPayout: currentUser.availableForPayout || 0,
+          batchCount: batches.length,
+          upcomingClasses: [], // Would need schedule endpoint
+          studentCount: batches.reduce((sum, batch) => sum + batch.students.length, 0),
+          teacherCount: 1,
+          pendingPayouts: 0 // Would need separate endpoint
+        }
+      };
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async requestPayout(amount: number) {
+    try {
+      return await this.request<{ message: string }>('/payments/request-payout', {
+        method: 'POST',
+        body: JSON.stringify({ amount }),
+      });
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async getMyTeacherBatches() {
+    try {
+      return await this.request<Batch[]>('/batches/teacher/my-batches');
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async createBatch(batchData: { name: string; courseId: string; schedule: any[]; studentLimit?: number }) {
+    try {
+      return await this.request<Batch>('/batches', {
+        method: 'POST',
+        body: JSON.stringify(batchData),
+      });
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  // Admin APIs
+  async getAdminDashboard() {
+    try {
+      return await this.request<DashboardStats>('/admin/dashboard');
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async getAllUsers() {
+    try {
+      return await this.request<User[]>('/users');
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async getPendingPayouts() {
+    try {
+      return await this.request<any[]>('/admin/pending-approvals');
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async approvePayout(payoutId: string, amount: number) {
+    try {
+      return await this.request<{ message: string }>(`/admin/payouts/${payoutId}/approve`, {
+        method: 'POST',
+        body: JSON.stringify({ amount }),
+      });
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  // Payment APIs
+  async getMyPayments() {
+    try {
+      return await this.request<Payment[]>('/payments/my-payments');
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async getTeacherPayments() {
+    try {
+      return await this.request<Payment[]>('/payments/teacher-payments');
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async createOrder(batchId: string, source: 'platform' | 'teacher', paymentMethod?: string) {
+    try {
+      return await this.request<{ order: any; key_id: string }>('/payments/create-order', {
+        method: 'POST',
+        body: JSON.stringify({ batchId, source, paymentMethod }),
+      });
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async verifyPayment(order_id: string, payment_id: string, signature: string) {
+    try {
+      return await this.request<{ message: string; enrollment: any }>('/payments/verify', {
+        method: 'POST',
+        body: JSON.stringify({ order_id, payment_id, signature }),
+      });
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  // Course APIs
+  async getFeaturedCourses() {
+    try {
+      return await this.request<Course[]>('/courses/featured');
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async getCourseById(id: string) {
+    try {
+      return await this.request<Course>(`/courses/${id}`);
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async getCourses(filters?: any) {
+    try {
+      return await this.request<Course[]>('/courses');
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async getBatches(): Promise<Batch[]> {
+    try {
+      return await this.request<Batch[]>('/batches');
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async getBatchById(id: string): Promise<Batch> {
+    try {
+      return await this.request<Batch>(`/batches/${id}`);
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async getPayments(): Promise<Payment[]> {
+    try {
+      return await this.request<Payment[]>('/payments');
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async updateProfile(profileData: any) {
+    try {
+      return await this.request<{ message: string }>('/auth/profile', {
+        method: 'PUT',
+        body: JSON.stringify(profileData),
+      });
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async changePassword(currentPassword: string, newPassword: string) {
+    try {
+      return await this.request<{ message: string }>('/auth/change-password', {
+        method: 'POST',
+        body: JSON.stringify({ currentPassword, newPassword }),
+      });
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async updateUserStatus(userId: string, status: string) {
+    try {
+      return await this.request<{ message: string }>(`/users/${userId}/status`, {
+        method: 'PUT',
+        body: JSON.stringify({ status }),
+      });
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async getAdminStats() {
+    try {
+      return await this.request<DashboardStats>('/admin/analytics');
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async enrollInCourse(courseId: string) {
+    try {
+      return await this.request<{ message: string }>('/courses/enroll', {
+        method: 'POST',
+        body: JSON.stringify({ courseId }),
+      });
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async enrollStudentInBatch(studentId: string, batchId: string) {
+    try {
+      return await this.request<{ message: string }>('/batches/enroll', {
+        method: 'POST',
+        body: JSON.stringify({ studentId, batchId }),
+      });
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  // Cart APIs
+  async getCart() {
+    try {
+      return await this.request<any>('/cart');
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async addToCart(courseId?: string, batchId?: string, quantity: number = 1) {
+    try {
+      return await this.request<{ message: string; cart: any }>('/cart/add', {
+        method: 'POST',
+        body: JSON.stringify({ courseId, batchId, quantity }),
+      });
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async removeFromCart(itemId: string) {
+    try {
+      return await this.request<{ message: string; cart: any }>(`/cart/remove/${itemId}`, {
+        method: 'DELETE',
+      });
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async updateCartQuantity(itemId: string, quantity: number) {
+    try {
+      return await this.request<{ message: string; cart: any }>(`/cart/update-quantity/${itemId}`, {
+        method: 'PUT',
+        body: JSON.stringify({ quantity }),
+      });
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async applyPromoCode(promoCode: string) {
+    try {
+      return await this.request<{ message: string; cart: any }>('/cart/apply-promo', {
+        method: 'POST',
+        body: JSON.stringify({ promoCode }),
+      });
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async clearCart() {
+    try {
+      return await this.request<{ message: string; cart: any }>('/cart/clear', {
+        method: 'DELETE',
+      });
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async getCartSummary() {
+    try {
+      return await this.request<any>('/cart/summary');
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async checkCartAvailability() {
+    try {
+      return await this.request<any>('/cart/check-availability');
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async mergeGuestCart(guestCartItems: any[]) {
+    try {
+      return await this.request<{ message: string; cart: any }>('/cart/merge', {
+        method: 'POST',
+        body: JSON.stringify({ guestCartItems }),
+      });
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  // Wishlist APIs
+  async getWishlist() {
+    try {
+      return await this.request<any>('/wishlist');
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async addToWishlist(courseId?: string, batchId?: string, priority: string = 'medium', tags: string[] = []) {
+    try {
+      return await this.request<{ message: string; wishlist: any }>('/wishlist/add', {
+        method: 'POST',
+        body: JSON.stringify({ courseId, batchId, priority, tags }),
+      });
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async removeFromWishlist(itemId: string) {
+    try {
+      return await this.request<{ message: string; wishlist: any }>(`/wishlist/remove/${itemId}`, {
+        method: 'DELETE',
+      });
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async updateWishlistPriority(itemId: string, priority: string) {
+    try {
+      return await this.request<{ message: string; wishlist: any }>(`/wishlist/update-priority/${itemId}`, {
+        method: 'PUT',
+        body: JSON.stringify({ priority }),
+      });
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async addWishlistNote(itemId: string, note: string) {
+    try {
+      return await this.request<{ message: string; wishlist: any }>(`/wishlist/add-note/${itemId}`, {
+        method: 'PUT',
+        body: JSON.stringify({ note }),
+      });
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async toggleWishlistPriceAlert(itemId: string, targetPrice?: number) {
+    try {
+      return await this.request<{ message: string; wishlist: any }>(`/wishlist/toggle-price-alert/${itemId}`, {
+        method: 'PUT',
+        body: JSON.stringify({ targetPrice }),
+      });
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async getWishlistByCategory(category: string) {
+    try {
+      return await this.request<any>(`/wishlist/category/${category}`);
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async getWishlistByPriority(priority: string) {
+    try {
+      return await this.request<any>(`/wishlist/priority/${priority}`);
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async getWishlistOnSale() {
+    try {
+      return await this.request<any>('/wishlist/on-sale');
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async generateWishlistShareToken() {
+    try {
+      return await this.request<{ shareToken: string; publicUrl: string }>('/wishlist/share', {
+        method: 'POST',
+      });
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async getPublicWishlist(token: string) {
+    try {
+      return await this.request<any>(`/wishlist/shared/${token}`);
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async getStudentAssessments(courseId?: string, status?: string) {
+    try {
+      const params = new URLSearchParams();
+      if (courseId) params.append('courseId', courseId);
+      if (status) params.append('status', status);
+      return await this.request<Assessment[]>('/assessments/my-submissions?' + params.toString());
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async getMyAssessments(courseId?: string, status?: string) {
+    try {
+      const params = new URLSearchParams();
+      if (courseId) params.append('courseId', courseId);
+      if (status) params.append('status', status);
+      return await this.request<Assessment[]>('/assessments/teacher/my-assessments?' + params.toString());
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async getNotifications() {
+    try {
+      return await this.request<any[]>('/notifications');
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async markNotificationAsRead(notificationId: string) {
+    try {
+      return await this.request<{ message: string }>(`/notifications/${notificationId}/read`, {
+        method: 'PUT',
+      });
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async markAllNotificationsAsRead() {
+    try {
+      return await this.request<{ message: string }>('/notifications/mark-all-read', {
+        method: 'PUT',
+      });
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async deleteAssessment(id: string) {
+    try {
+      return await this.request<{ message: string }>(`/assessments/${id}`, {
+        method: 'DELETE',
+      });
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async startAssessment(id: string) {
+    try {
+      return await this.request<any>(`/assessments/${id}/start`, {
+        method: 'POST',
+      });
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async submitAssessment(id: string, submissionData: {
+    answers: any[];
+    timeSpent: number;
+    startedAt?: string;
+  }) {
+    try {
+      return await this.request<any>(`/assessments/${id}/submit`, {
+        method: 'POST',
+        body: JSON.stringify(submissionData),
+      });
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async gradeSubmission(assessmentId: string, studentId: string, gradingData: {
+    scores: any;
+    feedback?: string;
+    comments?: string[];
+  }) {
+    try {
+      return await this.request<any>(`/assessments/${assessmentId}/grade/${studentId}`, {
+        method: 'PUT',
+        body: JSON.stringify(gradingData),
+      });
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async getUpcomingAssignments() {
+    try {
+      return await this.request<any[]>('/assessments/upcoming');
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async getRecentActivities() {
+    try {
+      return await this.request<any[]>('/activities/recent');
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async createLiveClass(meetingData: { batchId: string; topic: string; startTime: string; duration: number }) {
+    try {
+      return await this.request<any>('/live-classes/create-meeting', {
+        method: 'POST',
+        body: JSON.stringify(meetingData),
+      });
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async getBatchLiveClasses(batchId: string) {
+    try {
+      return await this.request<any[]>('/live-classes/batch/' + batchId);
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async createCourse(courseData: {
+    title: string;
+    description: string;
+    category: string;
+    level: string;
+    price: number;
+    duration?: string;
+  }) {
+    try {
+      return await this.request<any>('/courses', {
+        method: 'POST',
+        body: JSON.stringify(courseData),
+      });
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async updateCourse(id: string, courseData: Partial<{
+    title: string;
+    description: string;
+    category: string;
+    level: string;
+    price: number;
+    duration: string;
+  }>) {
+    try {
+      return await this.request<any>(`/courses/${id}`, {
+        method: 'PUT',
+        body: JSON.stringify(courseData),
+      });
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async deleteCourse(id: string) {
+    try {
+      return await this.request<{ message: string }>(`/courses/${id}`, {
+        method: 'DELETE',
+      });
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async getAssessmentById(id: string) {
+    try {
+      return await this.request<Assessment>(`/assessments/${id}`);
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async createAssessment(assessmentData: {
+    title: string;
+    description?: string;
+    courseId: string;
+    batchId?: string;
+    type: string;
+    category?: string;
+    scheduledFor: string;
+    deadline: string;
+    timeLimit?: number;
+    questions?: any[];
+    settings?: any;
+    adaptive?: any;
+    learningObjectives?: string[];
+    tags?: string[];
+    difficulty?: string;
+  }) {
+    try {
+      return await this.request<Assessment>('/assessments', {
+        method: 'POST',
+        body: JSON.stringify(assessmentData),
+      });
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async updateAssessment(id: string, assessmentData: Partial<{
+    title: string;
+    description: string;
+    type: string;
+    category: string;
+    scheduledFor: string;
+    deadline: string;
+    timeLimit: number;
+    questions: any[];
+    settings: any;
+    adaptive: any;
+    learningObjectives: string[];
+    tags: string[];
+    difficulty: string;
+  }>) {
+    try {
+      return await this.request<Assessment>(`/assessments/${id}`, {
+        method: 'PUT',
+        body: JSON.stringify(assessmentData),
+      });
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async deleteAssessment(id: string) {
+    try {
+      return await this.request<{ message: string }>(`/assessments/${id}`, {
+        method: 'DELETE',
+      });
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async startAssessment(id: string) {
+    try {
+      return await this.request<any>(`/assessments/${id}/start`, {
+        method: 'POST',
+      });
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async submitAssessment(id: string, submissionData: {
+    answers: any[];
+    timeSpent: number;
+    startedAt?: string;
+  }) {
+    try {
+      return await this.request<any>(`/assessments/${id}/submit`, {
+        method: 'POST',
+        body: JSON.stringify(submissionData),
+      });
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async gradeSubmission(assessmentId: string, studentId: string, gradingData: {
+    scores: any;
+    feedback?: string;
+    comments?: string[];
+  }) {
+    try {
+      return await this.request<any>(`/assessments/${assessmentId}/grade/${studentId}`, {
+        method: 'PUT',
+        body: JSON.stringify(gradingData),
+      });
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async getAssessmentAnalytics(id: string) {
+    try {
+      return await this.request<any>(`/assessments/${id}/analytics`);
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async getUpcomingAssignments() {
+    try {
+      return await this.request<any[]>('/assessments/upcoming');
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async getRecentActivities() {
+    try {
+      return await this.request<any[]>('/activities/recent');
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  // Progress Tracking APIs
+  async updateProgress(progressData: {
+    moduleId: string;
+    completionStatus: 'not_started' | 'in_progress' | 'completed';
+    timeSpent: number;
+    score?: number;
+    notes?: string;
+  }) {
+    try {
+      return await this.request<{ message: string; progress: Progress }>('/progress/update', {
+        method: 'POST',
+        body: JSON.stringify(progressData),
+      });
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async getProgressByModule(moduleId: string) {
+    try {
+      return await this.request<{ data: Progress }>(`/progress/module/${moduleId}`);
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async getProgressByCourse(courseId: string) {
+    try {
+      return await this.request<{ data: ProgressStats }>(`/progress/course/${courseId}`);
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async getProgressByBatch(batchId: string) {
+    try {
+      return await this.request<{ data: Progress[] }>(`/progress/batch/${batchId}`);
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async getProgressStats(filters?: {
+    courseId?: string;
+    batchId?: string;
+    startDate?: string;
+    endDate?: string;
+  }) {
+    try {
+      const params = new URLSearchParams();
+      if (filters?.courseId) params.append('courseId', filters.courseId);
+      if (filters?.batchId) params.append('batchId', filters.batchId);
+      if (filters?.startDate) params.append('startDate', filters.startDate);
+      if (filters?.endDate) params.append('endDate', filters.endDate);
+      return await this.request<{ data: ProgressStats }>('/progress/stats?' + params.toString());
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async getBatchProgressOverview(batchId: string) {
+    try {
+      return await this.request<{ data: BatchProgress }>(`/progress/batch/${batchId}/overview`);
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async getStudentProgressInBatch(batchId: string, studentId: string) {
+    try {
+      return await this.request<{ data: Progress[] }>(`/progress/batch/${batchId}/student/${studentId}`);
+    } catch (error) {
+      throw error;
+    }
+  }
+}
+
+export const apiService = new ApiService();

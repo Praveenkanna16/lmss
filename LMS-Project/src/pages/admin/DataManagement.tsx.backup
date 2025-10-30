@@ -1,0 +1,842 @@
+import React, { useState } from 'react';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Label } from '@/components/ui/label';
+import { useDataStats, useBackupHistory, useCreateBackup, useDeleteBackup } from '@/hooks/api';
+import { useToast } from '@/hooks/use-toast';
+import { apiService } from '@/services/api';
+import {
+  Database,
+  Search,
+  Download,
+  AlertCircle,
+  Loader2,
+  CheckCircle,
+  XCircle,
+  Clock,
+  HardDrive,
+  Users,
+  BookOpen,
+  Trash2,
+  RefreshCw,
+  Archive,
+  FileText,
+  Calendar,
+  FileJson,
+  FileSpreadsheet,
+  Shield,
+} from 'lucide-react';
+
+interface BackupRecord {
+  id: string;
+  type: 'full' | 'incremental' | 'manual';
+  filename: string;
+  size: number;
+  createdAt: Date;
+  status: 'completed' | 'in_progress' | 'failed';
+  recordsCount?: number;
+  description?: string;
+  formattedSize?: string;
+  formattedDate?: string;
+  formattedTime?: string;
+  formattedRecords?: string;
+}
+
+const DataManagement: React.FC = () => {
+  const [searchTerm, setSearchTerm] = useState('');
+  const [typeFilter, setTypeFilter] = useState<string>('all');
+  const [statusFilter, setStatusFilter] = useState<string>('all');
+  const [selectedBackup, setSelectedBackup] = useState<BackupRecord | null>(null);
+  const [showBackupDialog, setShowBackupDialog] = useState(false);
+  const [showRestoreDialog, setShowRestoreDialog] = useState(false);
+  const [showCleanupDialog, setShowCleanupDialog] = useState(false);
+  const [backupConfig, setBackupConfig] = useState<{
+    type: 'full' | 'incremental' | 'manual';
+    description: string;
+    schedule: 'manual';
+  }>({
+    type: 'full',
+    description: '',
+    schedule: 'manual',
+  });
+
+  // Real API data fetching
+  const {
+    data: dataStats,
+    isLoading: statsLoading,
+    error: statsError,
+    refetch: refetchStats,
+  } = useDataStats();
+
+  const {
+    data: backupData,
+    isLoading: backupsLoading,
+    error: backupsError,
+    refetch: refetchBackups,
+  } = useBackupHistory();
+
+  // Mutation hooks
+  const createBackupMutation = useCreateBackup();
+  const deleteBackupMutation = useDeleteBackup();
+
+  // Extract data with fallbacks
+  const stats = {
+    totalUsers: dataStats?.totalUsers ?? 0,
+    totalCourses: dataStats?.totalCourses ?? 0,
+    totalBatches: dataStats?.totalBatches ?? 0,
+    totalPayments: dataStats?.totalPayments ?? 0,
+    totalLiveClasses: dataStats?.totalLiveClasses ?? 0,
+    totalStorageUsed: dataStats?.totalStorageUsed ?? 0,
+    totalBackups: dataStats?.totalBackups ?? 0,
+    lastBackupDate: dataStats?.lastBackupDate ?? null,
+    analytics: dataStats?.analytics ?? {
+      dataGrowthRate: 0,
+      backupSuccessRate: 100,
+      avgBackupTime: '12min',
+    },
+    database: dataStats?.database ?? {
+      totalTables: 12,
+      responseTime: '45ms',
+    },
+  };
+
+  const backups: BackupRecord[] = React.useMemo(() => {
+    if (!backupData?.backups || !Array.isArray(backupData.backups)) return [];
+
+    return backupData.backups.map(
+      (backup: {
+        id: string;
+        type: 'full' | 'incremental' | 'manual';
+        filename: string;
+        size: number;
+        createdAt: string;
+        status: 'completed' | 'in_progress' | 'failed';
+        recordsCount?: number;
+        description?: string;
+      }) => {
+        const createdDate = backup.createdAt ? new Date(backup.createdAt) : new Date();
+        
+        return {
+          id: backup.id,
+          type: backup.type,
+          filename: backup.filename,
+          size: backup.size,
+          createdAt: createdDate,
+          status: backup.status,
+          recordsCount: backup.recordsCount,
+          description: backup.description,
+          formattedSize: `${backup.size}MB`,
+          formattedDate: createdDate.toLocaleDateString(),
+          formattedTime: createdDate.toLocaleTimeString(),
+          formattedRecords: backup.recordsCount?.toLocaleString() ?? '-',
+        };
+      }
+    );
+  }, [backupData]);
+
+  // Filter backups
+  const filteredBackups = React.useMemo(() => {
+    return backups
+      .filter(backup => {
+        const matchesSearch =
+          (backup.filename || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
+          (backup.description ?? '').toLowerCase().includes(searchTerm.toLowerCase());
+        const matchesType = typeFilter === 'all' || backup.type === typeFilter;
+        const matchesStatus = statusFilter === 'all' || backup.status === statusFilter;
+        return matchesSearch && matchesType && matchesStatus;
+      })
+      .map(backup => ({
+        ...backup,
+        formattedSize: `${backup.size}MB`,
+        formattedDate: backup.createdAt.toLocaleDateString(),
+        formattedTime: backup.createdAt.toLocaleTimeString(),
+        formattedRecords: backup.recordsCount?.toLocaleString(),
+      }));
+  }, [backups, searchTerm, typeFilter, statusFilter]);
+
+  const handleCreateBackup = async () => {
+    try {
+      await createBackupMutation.mutateAsync({
+        type: backupConfig.type,
+        description: backupConfig.description || undefined,
+      });
+      setShowBackupDialog(false);
+      setBackupConfig({
+        type: 'full',
+        description: '',
+        schedule: 'manual',
+      });
+    } catch (error) {
+      console.error('Failed to create backup:', error);
+    }
+  };
+
+  const handleRestoreBackup = (backupId: string) => {
+    try {
+      // TODO: Implement restore backup API call
+      console.warn('Restore backup not implemented yet:', backupId);
+      setShowRestoreDialog(false);
+    } catch (error) {
+      console.error('Failed to restore backup:', error);
+    }
+  };
+
+  const handleDeleteBackup = async (backupId: string) => {
+    try {
+      await deleteBackupMutation.mutateAsync(backupId);
+    } catch (error) {
+      console.error('Failed to delete backup:', error);
+    }
+  };
+
+  const handleDataCleanup = () => {
+    try {
+      // TODO: Implement data cleanup API call
+      console.warn('Data cleanup not implemented yet');
+      setShowCleanupDialog(false);
+    } catch (error) {
+      console.error('Failed to cleanup data:', error);
+    }
+  };
+
+  // Loading state
+  if (statsLoading || backupsLoading) {
+    return (
+      <div className='min-h-screen bg-gradient-to-br from-slate-900 via-gray-900 to-black flex items-center justify-center'>
+        <div className='text-center'>
+          <Loader2 className='w-8 h-8 animate-spin mx-auto mb-4 text-blue-400' />
+          <p className='text-gray-300'>Loading data management...</p>
+        </div>
+      </div>
+    );
+  }
+
+  // Error state
+  if (statsError || backupsError) {
+    return (
+      <div className='min-h-screen bg-gradient-to-br from-slate-900 via-gray-900 to-black flex items-center justify-center'>
+        <div className='text-center'>
+          <AlertCircle className='w-16 h-16 text-red-400 mx-auto mb-4' />
+          <h1 className='text-2xl font-bold text-white mb-2'>Error Loading Data</h1>
+          <p className='text-gray-300 mb-4'>Failed to load data management information</p>
+          <Button
+            onClick={() => {
+              void refetchStats();
+              void refetchBackups();
+            }}
+            className='bg-blue-600 hover:bg-blue-700'
+          >
+            <RefreshCw className='w-4 h-4 mr-2' />
+            Retry
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className='min-h-screen bg-gradient-to-br from-slate-900 via-gray-900 to-black p-6'>
+      {/* Header */}
+      <div className='mb-8'>
+        <div className='bg-gradient-to-br from-slate-800 via-purple-800 to-slate-900 rounded-2xl p-8 text-white shadow-2xl relative overflow-hidden'>
+          <div className='absolute inset-0 bg-[radial-gradient(circle_at_center,_rgba(255,255,255,0.1)_0%,_transparent_70%)]'></div>
+          <div className='flex items-center justify-between relative z-10'>
+            <div>
+              <h1 className='text-3xl font-bold mb-2'>Data Management</h1>
+              <p className='text-slate-200 text-lg'>Backup, restore, and manage platform data</p>
+            </div>
+            <div className='hidden md:block'>
+              <div className='w-20 h-20 bg-white/10 rounded-full flex items-center justify-center backdrop-blur-sm'>
+                <Database className='w-10 h-10 text-white' />
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Data Statistics */}
+      <div className='grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8'>
+        <Card className='border-0 shadow-xl bg-gray-800/90 backdrop-blur-sm hover:shadow-2xl transition-all duration-300'>
+          <CardContent className='p-6'>
+            <div className='flex items-center justify-between'>
+              <div>
+                <p className='text-sm font-medium text-gray-300 mb-1'>Total Users</p>
+                <p className='text-3xl font-bold text-white'>
+                  {(stats.totalUsers || 0).toLocaleString()}
+                </p>
+              </div>
+              <Users className='w-8 h-8 text-blue-400' />
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className='border-0 shadow-xl bg-gray-800/90 backdrop-blur-sm hover:shadow-2xl transition-all duration-300'>
+          <CardContent className='p-6'>
+            <div className='flex items-center justify-between'>
+              <div>
+                <p className='text-sm font-medium text-gray-300 mb-1'>Total Courses</p>
+                <p className='text-3xl font-bold text-white'>{stats.totalCourses}</p>
+              </div>
+              <BookOpen className='w-8 h-8 text-green-400' />
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className='border-0 shadow-xl bg-gray-800/90 backdrop-blur-sm hover:shadow-2xl transition-all duration-300'>
+          <CardContent className='p-6'>
+            <div className='flex items-center justify-between'>
+              <div>
+                <p className='text-sm font-medium text-gray-300 mb-1'>Storage Used</p>
+                <p className='text-3xl font-bold text-white'>{stats.totalStorageUsed}GB</p>
+              </div>
+              <HardDrive className='w-8 h-8 text-purple-400' />
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className='border-0 shadow-xl bg-gray-800/90 backdrop-blur-sm hover:shadow-2xl transition-all duration-300'>
+          <CardContent className='p-6'>
+            <div className='flex items-center justify-between'>
+              <div>
+                <p className='text-sm font-medium text-gray-300 mb-1'>Total Backups</p>
+                <p className='text-3xl font-bold text-white'>{stats.totalBackups}</p>
+              </div>
+              <Archive className='w-8 h-8 text-orange-400' />
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Database Status */}
+      <Card className='border-0 shadow-xl bg-gray-800/90 backdrop-blur-sm mb-6'>
+        <CardHeader>
+          <CardTitle className='text-white'>Database Status</CardTitle>
+          <CardDescription className='text-gray-300'>
+            Current database health and performance metrics
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div className='grid grid-cols-1 md:grid-cols-4 gap-6'>
+            <div className='bg-gradient-to-br from-green-900/50 to-green-800/50 rounded-xl p-6 border border-green-700'>
+              <div className='flex items-center justify-between'>
+                <div>
+                  <p className='text-sm font-medium text-green-300 mb-1'>Database</p>
+                  <p className='text-2xl font-bold text-white'>Connected</p>
+                </div>
+                <div className='w-3 h-3 bg-green-400 rounded-full animate-pulse'></div>
+              </div>
+            </div>
+
+            <div className='bg-gradient-to-br from-blue-900/50 to-blue-800/50 rounded-xl p-6 border border-blue-700'>
+              <div className='flex items-center justify-between'>
+                <div>
+                  <p className='text-sm font-medium text-blue-300 mb-1'>Last Backup</p>
+                  <p className='text-lg font-bold text-white'>
+                    {stats.lastBackupDate
+                      ? new Date(stats.lastBackupDate).toLocaleDateString()
+                      : 'Never'}
+                  </p>
+                </div>
+                <Calendar className='w-6 h-6 text-blue-400' />
+              </div>
+            </div>
+
+            <div className='bg-gradient-to-br from-purple-900/50 to-purple-800/50 rounded-xl p-6 border border-purple-700'>
+              <div className='flex items-center justify-between'>
+                <div>
+                  <p className='text-sm font-medium text-purple-300 mb-1'>Tables</p>
+                  <p className='text-2xl font-bold text-white'>{stats.database.totalTables}</p>
+                </div>
+                <Database className='w-8 h-8 text-purple-400' />
+              </div>
+            </div>
+
+            <div className='bg-gradient-to-br from-orange-900/50 to-orange-800/50 rounded-xl p-6 border border-orange-700'>
+              <div className='flex items-center justify-between'>
+                <div>
+                  <p className='text-sm font-medium text-orange-300 mb-1'>Response Time</p>
+                  <p className='text-2xl font-bold text-white'>{stats.database.responseTime}</p>
+                </div>
+                <Clock className='w-8 h-8 text-orange-400' />
+              </div>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Actions */}
+      <Card className='border-0 shadow-xl bg-gray-800/90 backdrop-blur-sm mb-6'>
+        <CardContent className='p-6'>
+          <div className='flex flex-col md:flex-row gap-4 items-center justify-between'>
+            <div className='flex gap-4 items-center'>
+              <Button
+                className='bg-blue-600 hover:bg-blue-700'
+                onClick={() => {
+                  setShowBackupDialog(true);
+                }}
+              >
+                <Archive className='w-4 h-4 mr-2' />
+                Create Backup
+              </Button>
+              <Button
+                variant='outline'
+                className='border-red-600 text-red-400 hover:bg-red-900/20'
+                onClick={() => {
+                  setShowCleanupDialog(true);
+                }}
+              >
+                <Trash2 className='w-4 h-4 mr-2' />
+                Cleanup Data
+              </Button>
+              <Button variant='outline' className='border-gray-600 text-gray-300 hover:bg-gray-700'>
+                <Download className='w-4 h-4 mr-2' />
+                Export Data
+              </Button>
+            </div>
+            <div className='flex gap-4 items-center'>
+              <Select value={typeFilter} onValueChange={setTypeFilter}>
+                <SelectTrigger className='w-32 bg-gray-700 border-gray-600 text-white'>
+                  <SelectValue placeholder='Type' />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value='all'>All Types</SelectItem>
+                  <SelectItem value='full'>Full</SelectItem>
+                  <SelectItem value='incremental'>Incremental</SelectItem>
+                  <SelectItem value='manual'>Manual</SelectItem>
+                </SelectContent>
+              </Select>
+              <Select value={statusFilter} onValueChange={setStatusFilter}>
+                <SelectTrigger className='w-32 bg-gray-700 border-gray-600 text-white'>
+                  <SelectValue placeholder='Status' />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value='all'>All Status</SelectItem>
+                  <SelectItem value='completed'>Completed</SelectItem>
+                  <SelectItem value='in_progress'>In Progress</SelectItem>
+                  <SelectItem value='failed'>Failed</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Filters */}
+      <Card className='border-0 shadow-xl bg-gray-800/90 backdrop-blur-sm mb-6'>
+        <CardContent className='p-6'>
+          <div className='flex flex-col md:flex-row gap-4 items-center'>
+            <div className='relative flex-1'>
+              <Search className='absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-4 h-4' />
+              <Input
+                placeholder='Search backups by filename or description...'
+                value={searchTerm}
+                onChange={e => {
+                  setSearchTerm(e.target.value);
+                }}
+                className='pl-10 bg-gray-700 border-gray-600 text-white'
+              />
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Backups Table */}
+      <Card className='border-0 shadow-xl bg-gray-800/90 backdrop-blur-sm'>
+        <CardHeader>
+          <CardTitle className='text-white'>Backup History</CardTitle>
+          <CardDescription className='text-gray-300'>
+            All system backups and data exports
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div className='overflow-x-auto'>
+            <Table>
+              <TableHeader>
+                <TableRow className='border-gray-700'>
+                  <TableHead className='text-gray-300'>Backup</TableHead>
+                  <TableHead className='text-gray-300'>Type</TableHead>
+                  <TableHead className='text-gray-300'>Size</TableHead>
+                  <TableHead className='text-gray-300'>Records</TableHead>
+                  <TableHead className='text-gray-300'>Status</TableHead>
+                  <TableHead className='text-gray-300'>Created</TableHead>
+                  <TableHead className='text-gray-300'>Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {filteredBackups.map(backup => (
+                  <TableRow key={backup.id} className='border-gray-700'>
+                    <TableCell>
+                      <div className='flex items-center gap-3'>
+                        <div className='w-12 h-12 bg-gradient-to-br from-blue-600 to-purple-600 rounded-lg flex items-center justify-center'>
+                          <Database className='w-6 h-6 text-white' />
+                        </div>
+                        <div>
+                          <p className='font-medium text-white'>{backup.filename}</p>
+                          <p className='text-sm text-gray-400'>
+                            {backup.description ?? 'No description'}
+                          </p>
+                        </div>
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <Badge
+                        className={`${
+                          backup.type === 'full'
+                            ? 'bg-green-600'
+                            : backup.type === 'incremental'
+                              ? 'bg-blue-600'
+                              : 'bg-yellow-600'
+                        } text-white border-0`}
+                      >
+                        {backup.type === 'full' && <HardDrive className='w-3 h-3 mr-1' />}
+                        {backup.type === 'incremental' && <RefreshCw className='w-3 h-3 mr-1' />}
+                        {backup.type === 'manual' && <FileText className='w-3 h-3 mr-1' />}
+                        {backup.type.charAt(0).toUpperCase() + backup.type.slice(1)}
+                      </Badge>
+                    </TableCell>
+                    <TableCell>
+                      <div className='text-white'>{backup.formattedSize}</div>
+                    </TableCell>
+                    <TableCell>
+                      <div className='text-white'>{backup.formattedRecords ?? '-'}</div>
+                    </TableCell>
+                    <TableCell>
+                      <Badge
+                        className={`${
+                          backup.status === 'completed'
+                            ? 'bg-green-600'
+                            : backup.status === 'in_progress'
+                              ? 'bg-blue-600'
+                              : 'bg-red-600'
+                        } text-white border-0`}
+                      >
+                        {backup.status === 'completed' && <CheckCircle className='w-3 h-3 mr-1' />}
+                        {backup.status === 'in_progress' && <Clock className='w-3 h-3 mr-1' />}
+                        {backup.status === 'failed' && <XCircle className='w-3 h-3 mr-1' />}
+                        {backup.status.charAt(0).toUpperCase() + backup.status.slice(1)}
+                      </Badge>
+                    </TableCell>
+                    <TableCell>
+                      <div className='text-white'>{backup.formattedDate}</div>
+                      <div className='text-sm text-gray-400'>{backup.formattedTime}</div>
+                    </TableCell>
+                    <TableCell>
+                      <div className='flex items-center gap-2'>
+                        <Button
+                          size='sm'
+                          variant='outline'
+                          className='border-gray-600 text-gray-300 hover:bg-gray-700'
+                        >
+                          <Download className='w-4 h-4' />
+                        </Button>
+
+                        {backup.status === 'completed' && (
+                          <Button
+                            size='sm'
+                            variant='outline'
+                            className='border-blue-600 text-blue-400 hover:bg-blue-900/20'
+                            onClick={() => {
+                              setSelectedBackup(backup);
+                              setShowRestoreDialog(true);
+                            }}
+                          >
+                            <RefreshCw className='w-4 h-4 mr-1' />
+                            Restore
+                          </Button>
+                        )}
+
+                        <Button
+                          size='sm'
+                          variant='outline'
+                          className='border-red-600 text-red-400 hover:bg-red-900/20'
+                          onClick={() => {
+                            void handleDeleteBackup(backup.id);
+                          }}
+                          disabled={deleteBackupMutation.isPending}
+                        >
+                          <Trash2 className='w-4 h-4' />
+                        </Button>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Data Analytics */}
+      <Card className='border-0 shadow-xl bg-gray-800/90 backdrop-blur-sm mt-6'>
+        <CardHeader>
+          <CardTitle className='text-white'>Data Analytics</CardTitle>
+          <CardDescription className='text-gray-300'>
+            Platform data usage and growth metrics
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div className='grid grid-cols-1 md:grid-cols-3 gap-6'>
+            <div className='bg-gradient-to-br from-green-900/50 to-green-800/50 rounded-xl p-6 border border-green-700'>
+              <div className='flex items-center justify-between'>
+                <div>
+                  <p className='text-sm font-medium text-green-300 mb-1'>Data Growth Rate</p>
+                  <p className='text-3xl font-bold text-white'>
+                    {(stats.analytics.dataGrowthRate > 0 ? '+' : '') +
+                      stats.analytics.dataGrowthRate}
+                    %
+                  </p>
+                  <p className='text-sm text-green-400'>Monthly</p>
+                </div>
+                <Database className='w-8 h-8 text-green-400' />
+              </div>
+            </div>
+
+            <div className='bg-gradient-to-br from-blue-900/50 to-blue-800/50 rounded-xl p-6 border border-blue-700'>
+              <div className='flex items-center justify-between'>
+                <div>
+                  <p className='text-sm font-medium text-blue-300 mb-1'>Backup Success Rate</p>
+                  <p className='text-3xl font-bold text-white'>
+                    {stats.analytics.backupSuccessRate}%
+                  </p>
+                  <p className='text-sm text-blue-400'>This month</p>
+                </div>
+                <CheckCircle className='w-8 h-8 text-blue-400' />
+              </div>
+            </div>
+
+            <div className='bg-gradient-to-br from-purple-900/50 to-purple-800/50 rounded-xl p-6 border border-purple-700'>
+              <div className='flex items-center justify-between'>
+                <div>
+                  <p className='text-sm font-medium text-purple-300 mb-1'>Avg Backup Time</p>
+                  <p className='text-3xl font-bold text-white'>{stats.analytics.avgBackupTime}</p>
+                  <p className='text-sm text-purple-400'>Full backup</p>
+                </div>
+                <Clock className='w-8 h-8 text-purple-400' />
+              </div>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Create Backup Dialog */}
+      <Dialog open={showBackupDialog} onOpenChange={setShowBackupDialog}>
+        <DialogContent className='bg-gray-800 border-gray-700'>
+          <DialogHeader>
+            <DialogTitle className='text-white'>Create Backup</DialogTitle>
+            <DialogDescription className='text-gray-300'>
+              Create a new system backup
+            </DialogDescription>
+          </DialogHeader>
+          <div className='py-4 space-y-4'>
+            <div>
+              <Label className='text-gray-300'>Backup Type</Label>
+              <Select
+                value={backupConfig.type}
+                onValueChange={value => {
+                  setBackupConfig(prev => ({
+                    ...prev,
+                    type: value as 'full' | 'incremental' | 'manual',
+                  }));
+                }}
+              >
+                <SelectTrigger className='bg-gray-700 border-gray-600 text-white mt-1'>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value='full'>Full Backup (All Data)</SelectItem>
+                  <SelectItem value='incremental'>Incremental (Changes Only)</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div>
+              <Label htmlFor='description' className='text-gray-300'>
+                Description (Optional)
+              </Label>
+              <Input
+                id='description'
+                placeholder='Enter backup description...'
+                value={backupConfig.description}
+                onChange={e => {
+                  setBackupConfig(prev => ({ ...prev, description: e.target.value }));
+                }}
+                className='bg-gray-700 border-gray-600 text-white mt-1'
+              />
+            </div>
+            <div className='bg-blue-900/20 border border-blue-700 rounded-lg p-4'>
+              <h4 className='font-medium text-blue-300 mb-2'>Backup Information</h4>
+              <p className='text-gray-400 text-sm'>
+                Full backup will include all users, courses, payments, and system data. This may
+                take several minutes.
+              </p>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button
+              variant='outline'
+              onClick={() => {
+                setShowBackupDialog(false);
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              className='bg-blue-600 hover:bg-blue-700'
+              onClick={() => {
+                void handleCreateBackup();
+              }}
+              disabled={createBackupMutation.isPending}
+            >
+              <Archive className='w-4 h-4 mr-2' />
+              {createBackupMutation.isPending ? 'Creating...' : 'Create Backup'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Restore Backup Dialog */}
+      <Dialog open={showRestoreDialog} onOpenChange={setShowRestoreDialog}>
+        <DialogContent className='bg-gray-800 border-gray-700'>
+          <DialogHeader>
+            <DialogTitle className='text-white'>Restore Backup</DialogTitle>
+            <DialogDescription className='text-gray-300'>
+              Restore system from backup: {selectedBackup?.filename}
+            </DialogDescription>
+          </DialogHeader>
+          <div className='py-4'>
+            <div className='bg-red-900/20 border border-red-700 rounded-lg p-4'>
+              <h4 className='font-medium text-red-300 mb-2'>⚠️ Warning</h4>
+              <p className='text-gray-400 text-sm'>
+                Restoring from backup will overwrite current data. This action cannot be undone. All
+                data created after the backup date will be lost.
+              </p>
+            </div>
+            <div className='mt-4 space-y-2'>
+              <div className='flex justify-between'>
+                <span className='text-gray-300'>Backup Type:</span>
+                <span className='text-white'>{selectedBackup?.type}</span>
+              </div>
+              <div className='flex justify-between'>
+                <span className='text-gray-300'>Size:</span>
+                <span className='text-white'>{selectedBackup?.formattedSize}</span>
+              </div>
+              <div className='flex justify-between'>
+                <span className='text-gray-300'>Records:</span>
+                <span className='text-white'>{selectedBackup?.formattedRecords}</span>
+              </div>
+              <div className='flex justify-between'>
+                <span className='text-gray-300'>Created:</span>
+                <span className='text-white'>{selectedBackup?.formattedDate}</span>
+              </div>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button
+              variant='outline'
+              onClick={() => {
+                setShowRestoreDialog(false);
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              className='bg-red-600 hover:bg-red-700'
+              onClick={() => {
+                if (selectedBackup) {
+                  handleRestoreBackup(selectedBackup.id);
+                }
+              }}
+            >
+              <RefreshCw className='w-4 h-4 mr-2' />
+              Restore Backup
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Data Cleanup Dialog */}
+      <Dialog open={showCleanupDialog} onOpenChange={setShowCleanupDialog}>
+        <DialogContent className='bg-gray-800 border-gray-700'>
+          <DialogHeader>
+            <DialogTitle className='text-white'>Data Cleanup</DialogTitle>
+            <DialogDescription className='text-gray-300'>
+              Remove old and unnecessary data to optimize performance
+            </DialogDescription>
+          </DialogHeader>
+          <div className='py-4 space-y-4'>
+            <div className='bg-yellow-900/20 border border-yellow-700 rounded-lg p-4'>
+              <h4 className='font-medium text-yellow-300 mb-2'>Cleanup Options</h4>
+              <div className='space-y-3'>
+                <label className='flex items-center gap-3'>
+                  <input type='checkbox' className='rounded' defaultChecked />
+                  <span className='text-gray-400'>
+                    Remove failed payment records older than 90 days
+                  </span>
+                </label>
+                <label className='flex items-center gap-3'>
+                  <input type='checkbox' className='rounded' defaultChecked />
+                  <span className='text-gray-400'>Delete temporary files and cache</span>
+                </label>
+                <label className='flex items-center gap-3'>
+                  <input type='checkbox' className='rounded' />
+                  <span className='text-gray-400'>Remove user logs older than 6 months</span>
+                </label>
+                <label className='flex items-center gap-3'>
+                  <input type='checkbox' className='rounded' />
+                  <span className='text-gray-400'>Delete old backup files (keep last 5)</span>
+                </label>
+              </div>
+            </div>
+            <div className='bg-blue-900/20 border border-blue-700 rounded-lg p-4'>
+              <h4 className='font-medium text-blue-300 mb-2'>Estimated Impact</h4>
+              <p className='text-gray-400 text-sm'>
+                This cleanup will free approximately 2-5GB of storage space and improve system
+                performance.
+              </p>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button
+              variant='outline'
+              onClick={() => {
+                setShowCleanupDialog(false);
+              }}
+            >
+              Cancel
+            </Button>
+            <Button className='bg-yellow-600 hover:bg-yellow-700' onClick={handleDataCleanup}>
+              <Trash2 className='w-4 h-4 mr-2' />
+              Run Cleanup
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+};
+
+export default DataManagement;

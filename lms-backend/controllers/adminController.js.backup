@@ -1,0 +1,608 @@
+const User = require('../models/User');
+const Course = require('../models/Course');
+const Batch = require('../models/Batch');
+const Payment = require('../models/Payment');
+const Assessment = require('../models/Assessment');
+const Notification = require('../models/Notification');
+const { asyncHandler, AppError } = require('../middleware/errorHandler');
+const logger = require('../config/logger');
+
+// @desc    Get admin dashboard stats
+// @route   GET /api/admin/dashboard
+// @access  Private/Admin
+const getAdminDashboard = asyncHandler(async (req, res) => {
+  // Get overall statistics
+  const [
+    totalUsers,
+    totalStudents,
+    totalTeachers,
+    totalCourses,
+    totalBatches,
+    activeBatches,
+    totalPayments,
+    totalRevenue,
+    pendingPayouts,
+    recentPayments,
+    upcomingAssessments
+  ] = await Promise.all([
+    User.countDocuments(),
+    User.countDocuments({ role: 'student' }),
+    User.countDocuments({ role: 'teacher' }),
+    Course.countDocuments({ 'settings.isActive': true }),
+    Batch.countDocuments(),
+    Batch.countDocuments({ 'settings.isActive': true }),
+    Payment.countDocuments({ status: 'paid' }),
+    Payment.aggregate([
+      { $match: { status: 'paid' } },
+      { $group: { _id: null, total: { $sum: '$amount' } } }
+    ]),
+    Notification.countDocuments({
+      type: 'payout_approved',
+      'metadata.type': 'payout_request'
+    }),
+    Payment.find({ status: 'paid' })
+      .populate('student', 'name email')
+      .populate('course', 'title')
+      .sort({ createdAt: -1 })
+      .limit(5),
+    Assessment.find({
+      scheduledFor: { $gte: new Date() },
+      status: { $in: ['published', 'active'] }
+    })
+    .populate('course', 'title')
+    .populate('teacher', 'name email')
+    .sort({ scheduledFor: 1 })
+    .limit(10)
+  ]);
+
+  const dashboardData = {
+    overview: {
+      totalUsers,
+      totalStudents,
+      totalTeachers,
+      totalCourses,
+      totalBatches,
+      activeBatches,
+      totalRevenue: totalRevenue.length > 0 ? totalRevenue[0].total : 0,
+      totalPayments
+    },
+    recentActivity: {
+      recentPayments,
+      upcomingAssessments,
+      pendingPayouts
+    },
+    systemHealth: {
+      databaseStatus: 'connected',
+      apiStatus: 'operational',
+      lastBackup: new Date(Date.now() - 24 * 60 * 60 * 1000), // Mock last backup
+      uptime: process.uptime()
+    }
+  };
+
+  res.json({
+    success: true,
+    data: dashboardData
+  });
+});
+
+// @desc    Get system analytics
+// @route   GET /api/admin/analytics
+// @access  Private/Admin
+const getSystemAnalytics = asyncHandler(async (req, res) => {
+  const { period = 'monthly', startDate, endDate } = req.query;
+
+  let matchConditions = {};
+
+  if (startDate || endDate) {
+    matchConditions.createdAt = {};
+    if (startDate) matchConditions.createdAt.$gte = new Date(startDate);
+    if (endDate) matchConditions.createdAt.$lte = new Date(endDate);
+  }
+
+  // User registration analytics
+  const userRegistrations = await User.aggregate([
+    { $match: matchConditions },
+    {
+      $group: {
+        _id: {
+          year: { $year: '$createdAt' },
+          month: { $month: '$createdAt' },
+          role: '$role'
+        },
+        count: { $sum: 1 }
+      }
+    },
+    {
+      $sort: { '_id.year': -1, '_id.month': -1 }
+    }
+  ]);
+
+  // Course enrollment analytics
+  const courseEnrollments = await Batch.aggregate([
+    { $match: { 'settings.isActive': true, ...matchConditions } },
+    {
+      $group: {
+        _id: {
+          year: { $year: '$createdAt' },
+          month: { $month: '$createdAt' }
+        },
+        totalEnrollments: { $sum: { $size: '$students' } },
+        batchCount: { $sum: 1 }
+      }
+    },
+    {
+      $sort: { '_id.year': -1, '_id.month': -1 }
+    }
+  ]);
+
+  // Revenue analytics
+  const revenueAnalytics = await Payment.getRevenueAnalytics({
+    dateFrom: startDate ? new Date(startDate) : undefined,
+    dateTo: endDate ? new Date(endDate) : undefined
+  });
+
+  res.json({
+    success: true,
+    data: {
+      userRegistrations,
+      courseEnrollments,
+      revenueAnalytics,
+      period
+    }
+  });
+});
+
+// @desc    Get pending approvals
+// @route   GET /api/admin/pending-approvals
+// @access  Private/Admin
+const getPendingApprovals = asyncHandler(async (req, res) => {
+  // Get pending payout requests
+  const pendingPayouts = await Notification.find({
+    type: 'payout_approved',
+    'metadata.type': 'payout_request',
+    'metadata.status': 'pending'
+  })
+  .populate('recipient', 'name email totalEarnings availableForPayout')
+  .sort({ createdAt: 1 });
+
+  // Get pending course approvals
+  const pendingCourses = await Course.find({
+    'settings.isPublished': false,
+    'settings.isActive': true
+  })
+  .populate('teacher', 'name email')
+  .sort({ createdAt: 1 });
+
+  // Get pending user verifications
+  const pendingVerifications = await User.find({
+    'verification.emailVerified': false,
+    isActive: true
+  })
+  .select('name email role createdAt verification')
+  .sort({ createdAt: 1 });
+
+  res.json({
+    success: true,
+    data: {
+      payouts: pendingPayouts,
+      courses: pendingCourses,
+      verifications: pendingVerifications
+    }
+  });
+});
+
+// @desc    Approve payout request
+// @route   POST /api/admin/payouts/:notificationId/approve
+// @access  Private/Admin
+const approvePayout = asyncHandler(async (req, res) => {
+  const { amount } = req.body;
+
+  const notification = await Notification.findById(req.params.notificationId)
+    .populate('recipient');
+
+  if (!notification) {
+    throw new AppError('Payout request not found', 404);
+  }
+
+  if (notification.type !== 'payout_approved' || notification.metadata.type !== 'payout_request') {
+    throw new AppError('Invalid payout request', 400);
+  }
+
+  // Update user available balance
+  await User.findByIdAndUpdate(notification.recipient._id, {
+    $inc: { availableForPayout: -amount }
+  });
+
+  // Update notification status
+  notification.metadata.status = 'approved';
+  notification.metadata.approvedBy = req.user._id;
+  notification.metadata.approvedAt = new Date();
+  await notification.save();
+
+  // Create approval notification for teacher
+  await Notification.create({
+    title: 'Payout Approved',
+    message: `Your payout request of ₹${amount} has been approved and will be processed within 2-3 business days.`,
+    recipient: notification.recipient._id,
+    sender: req.user._id,
+    type: 'payout_approved',
+    category: 'financial',
+    priority: 'high',
+    channels: {
+      email: true,
+      push: true,
+      sms: false,
+      inApp: true
+    }
+  });
+
+  logger.info(`Payout approved: ₹${amount} for ${notification.recipient.email} by ${req.user.email}`);
+
+  res.json({
+    success: true,
+    message: 'Payout approved successfully',
+    data: {
+      payout: {
+        teacher: notification.recipient.name,
+        amount,
+        approvedAt: new Date()
+      }
+    }
+  });
+});
+
+// @desc    Approve course
+// @route   POST /api/admin/courses/:courseId/approve
+// @access  Private/Admin
+const approveCourse = asyncHandler(async (req, res) => {
+  const course = await Course.findById(req.params.courseId)
+    .populate('teacher', 'name email');
+
+  if (!course) {
+    throw new AppError('Course not found', 404);
+  }
+
+  course.settings.isPublished = true;
+  course.quality.isVerified = true;
+  course.quality.verifiedBy = req.user._id;
+  course.quality.verifiedAt = new Date();
+  await course.save();
+
+  // Create notification for teacher
+  await Notification.create({
+    title: 'Course Approved',
+    message: `Your course "${course.title}" has been approved and published successfully.`,
+    recipient: course.teacher._id,
+    sender: req.user._id,
+    type: 'course_update',
+    category: 'academic',
+    priority: 'medium',
+    relatedCourse: course._id,
+    channels: {
+      email: true,
+      push: true,
+      sms: false,
+      inApp: true
+    }
+  });
+
+  logger.info(`Course approved: ${course.title} by ${req.user.email}`);
+
+  res.json({
+    success: true,
+    message: 'Course approved successfully',
+    data: { course }
+  });
+});
+
+// @desc    Get system logs
+// @route   GET /api/admin/logs
+// @access  Private/Admin
+const getSystemLogs = asyncHandler(async (req, res) => {
+  const { level = 'info', limit = 50, skip = 0 } = req.query;
+
+  // This would typically read from log files or a logging service
+  // For now, return mock logs
+  const logs = [
+    {
+      timestamp: new Date(),
+      level: 'info',
+      message: 'User registration completed',
+      user: 'john.doe@example.com',
+      ip: '192.168.1.100'
+    },
+    {
+      timestamp: new Date(Date.now() - 3600000),
+      level: 'warning',
+      message: 'Payment processing delay',
+      user: null,
+      ip: '192.168.1.101'
+    }
+  ].slice(skip, skip + limit);
+
+  res.json({
+    success: true,
+    data: {
+      logs,
+      pagination: {
+        limit: parseInt(limit),
+        skip: parseInt(skip),
+        total: 100 // Mock total
+      }
+    }
+  });
+});
+
+// @desc    Get system settings
+// @route   GET /api/admin/settings
+// @access  Private/Admin
+const getSystemSettings = asyncHandler(async (req, res) => {
+  // This would typically read from a settings/config file
+  const settings = {
+    platform: {
+      commissionRate: {
+        platformSource: 0.4,
+        teacherSource: 0.6
+      },
+      minimumPayout: 1000,
+      maximumBatchSize: 100,
+      features: {
+        liveClasses: true,
+        assessments: true,
+        payments: true,
+        notifications: true,
+        analytics: true
+      }
+    },
+    security: {
+      sessionTimeout: 24,
+      maxLoginAttempts: 5,
+      passwordMinLength: 6,
+      twoFactorEnabled: false
+    },
+    notifications: {
+      emailEnabled: true,
+      pushEnabled: true,
+      smsEnabled: false
+    },
+    maintenance: {
+      mode: 'normal',
+      message: null,
+      scheduledAt: null
+    }
+  };
+
+  res.json({
+    success: true,
+    data: { settings }
+  });
+});
+
+// @desc    Update system settings
+// @route   PUT /api/admin/settings
+// @access  Private/Admin
+const updateSystemSettings = asyncHandler(async (req, res) => {
+  const { settings } = req.body;
+
+  // Validate settings structure
+  if (!settings || typeof settings !== 'object') {
+    throw new AppError('Invalid settings format', 400);
+  }
+
+  // This would typically save to a database or config file
+  logger.info(`System settings updated by ${req.user.email}`);
+
+  res.json({
+    success: true,
+    message: 'System settings updated successfully',
+    data: { settings }
+  });
+const User = require('../models/User');
+const Course = require('../models/Course');
+const Batch = require('../models/Batch');
+const Payment = require('../models/Payment');
+const Assessment = require('../models/Assessment');
+const Notification = require('../models/Notification');
+const FCMToken = require('../models/FCMToken');
+const UserAchievement = require('../models/UserAchievement');
+const UserGamification = require('../models/UserGamification');
+const UserPreferences = require('../models/UserPreferences');
+const UserProfile = require('../models/UserProfile');
+const UserProgress = require('../models/UserProgress');
+const Question = require('../models/Question');
+const AssessmentSubmission = require('../models/AssessmentSubmission');
+const BatchEnrollment = require('../models/BatchEnrollment');
+const TopicSubscription = require('../models/TopicSubscription');
+const Cart = require('../models/Cart');
+const Wishlist = require('../models/Wishlist');
+const { sequelize } = require('../models');
+const { asyncHandler, AppError } = require('../middleware/errorHandler');
+const logger = require('../config/logger');
+
+// @desc    Get all database tables with record counts
+// @route   GET /api/admin/data/tables
+// @access  Private/Admin
+    // Get all models from the models index
+  try {
+const models = [
+    // Get all models from the models index
+      { name: 'users', model: User, displayName: 'Users', icon: 'Users' },
+      { name: 'courses', model: Course, displayName: 'Courses', icon: 'BookOpen' },
+      { name: 'session_attendance', model: SessionAttendance, displayName: 'Session Attendance', icon: 'Users' },
+      { name: 'learning_paths', model: LearningPath, displayName: 'Learning Paths', icon: 'BookOpen' },
+      { name: 'batches', model: Batch, displayName: 'Batches', icon: 'Calendar' },
+      { name: 'content', model: Content, displayName: 'Content', icon: 'FileText' },
+      { name: 'payments', model: Payment, displayName: 'Payments', icon: 'Receipt' },
+      { name: 'assessments', model: Assessment, displayName: 'Assessments', icon: 'FileText' },
+      { name: 'certificates', model: Certificate, displayName: 'Certificates', icon: 'FileCheck' },
+      { name: 'notifications', model: Notification, displayName: 'Notifications', icon: 'Bell' },
+      { name: 'fcm_tokens', model: FCMToken, displayName: 'FCM Tokens', icon: 'Smartphone' },
+      { name: 'achievements', model: Achievement, displayName: 'Achievements', icon: 'Award' },
+      { name: 'user_achievements', model: UserAchievement, displayName: 'User Achievements', icon: 'Award' },
+      { name: 'user_gamification', model: UserGamification, displayName: 'User Gamification', icon: 'Gamepad2' },
+      { name: 'user_preferences', model: UserPreferences, displayName: 'User Preferences', icon: 'Settings' },
+      { name: 'user_profiles', model: UserProfile, displayName: 'User Profiles', icon: 'User' },
+      { name: 'user_progress', model: UserProgress, displayName: 'User Progress', icon: 'TrendingUp' },
+      { name: 'progress', model: Progress, displayName: 'Progress Tracking', icon: 'TrendingUp' },
+      { name: 'questions', model: Question, displayName: 'Questions', icon: 'HelpCircle' },
+      { name: 'doubts', model: Doubt, displayName: 'Doubts & Questions', icon: 'HelpCircle' },
+      { name: 'assessment_submissions', model: AssessmentSubmission, displayName: 'Assessment Submissions', icon: 'FileCheck' },
+      { name: 'batch_enrollments', model: BatchEnrollment, displayName: 'Batch Enrollments', icon: 'Users' },
+      { name: 'topic_subscriptions', model: TopicSubscription, displayName: 'Topic Subscriptions', icon: 'Mail' },
+      { name: 'carts', model: Cart, displayName: 'Shopping Carts', icon: 'ShoppingCart' },
+      { name: 'wishlists', model: Wishlist, displayName: 'Wishlists', icon: 'Heart' },
+    ];
+
+    const tablesInfo = [];
+
+    for (const modelInfo of models) {
+      try {
+        const count = await modelInfo.model.count();
+        tablesInfo.push({
+          name: modelInfo.name,
+          displayName: modelInfo.displayName,
+          icon: modelInfo.icon,
+          recordCount: count,
+          tableName: modelInfo.model.getTableName()
+        });
+      } catch (error) {
+        logger.error(`Error getting count for ${modelInfo.name}:`, error);
+        tablesInfo.push({
+          name: modelInfo.name,
+          displayName: modelInfo.displayName,
+          icon: modelInfo.icon,
+          recordCount: 0,
+          tableName: modelInfo.model.getTableName(),
+          error: error.message
+        });
+      }
+    }
+
+    res.json({
+      success: true,
+      data: tablesInfo
+    });
+  } catch (error) {
+    logger.error('Error in getDatabaseTables:', error);
+    throw new AppError('Failed to fetch database tables', 500);
+  }
+});
+
+// @desc    Get data from a specific table with pagination and filtering
+// @route   GET /api/admin/data/tables/:tableName
+// @access  Private/Admin
+const getTableData = asyncHandler(async (req, res) => {
+  try {
+    const { tableName } = req.params;
+    const { page = 1, limit = 50, search, sortBy, sortOrder = 'asc' } = req.query;
+
+    const offset = (page - 1) * limit;
+
+    // Map table names to models
+    const modelMap = {
+      'users': User,
+      'courses': Course,
+      'batches': Batch,
+      'payments': Payment,
+      'assessments': Assessment,
+      'notifications': Notification,
+      'fcm_tokens': FCMToken,
+      'user_achievements': UserAchievement,
+      'user_gamification': UserGamification,
+      'user_preferences': UserPreferences,
+      'user_profiles': UserProfile,
+      'user_progress': UserProgress,
+      'questions': Question,
+      'assessment_submissions': AssessmentSubmission,
+      'batch_enrollments': BatchEnrollment,
+      'topic_subscriptions': TopicSubscription,
+      'carts': Cart,
+      'wishlists': Wishlist
+    };
+
+    const model = modelMap[tableName];
+    if (!model) {
+      throw new AppError(`Table ${tableName} not found`, 404);
+    }
+
+    // Build where clause for search
+    let whereClause = {};
+    if (search) {
+      // Basic search implementation - you can enhance this based on table structure
+      whereClause = {
+        [sequelize.Sequelize.Op.or]: [
+          { id: { [sequelize.Sequelize.Op.like]: `%${search}%` } },
+          // Add more searchable fields based on table structure
+        ]
+      };
+    }
+
+    // Get total count
+    const totalCount = await model.count({ where: whereClause });
+
+    // Get paginated data
+    const data = await model.findAll({
+      where: whereClause,
+      limit: parseInt(limit),
+      offset: parseInt(offset),
+      order: sortBy ? [[sortBy, sortOrder.toUpperCase()]] : [['id', 'ASC']],
+      raw: true // Return raw data for better performance
+    });
+
+    res.json({
+      success: true,
+      data: {
+        tableName,
+        records: data,
+        pagination: {
+          currentPage: parseInt(page),
+          totalPages: Math.ceil(totalCount / limit),
+          totalRecords: totalCount,
+          limit: parseInt(limit)
+        }
+      }
+    });
+  } catch (error) {
+    logger.error('Error in getTableData:', error);
+    throw new AppError('Failed to fetch table data', 500);
+  }
+});
+
+// @desc    Get table schema information
+// @route   GET /api/admin/data/schema/:tableName
+// @access  Private/Admin
+const getTableSchema = asyncHandler(async (req, res) => {
+  try {
+    const { tableName } = req.params;
+
+    // Get table schema using raw SQL
+    const [schemaResult] = await sequelize.query(`
+      PRAGMA table_info(${tableName})
+    `);
+
+    res.json({
+      success: true,
+      data: {
+        tableName,
+        columns: schemaResult
+      }
+    });
+  } catch (error) {
+    logger.error('Error in getTableSchema:', error);
+    throw new AppError('Failed to fetch table schema', 500);
+  }
+});
+
+module.exports = {
+  getAdminDashboard,
+  getSystemAnalytics,
+  getPendingApprovals,
+  approvePayout,
+  approveCourse,
+  getSystemLogs,
+  getSystemSettings,
+  updateSystemSettings,
+  getDatabaseTables,
+  getTableData,
+  getTableSchema
+};

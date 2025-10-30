@@ -1,0 +1,543 @@
+import React, { useState } from 'react';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { ScrollArea } from '@/components/ui/scroll-area';
+import {
+  Database,
+  Search,
+  Download,
+  Eye,
+  AlertCircle,
+  Loader2,
+  Users,
+  BookOpen,
+  Calendar,
+  Receipt,
+  FileText,
+  Bell,
+  Smartphone,
+  Award,
+  Gamepad2,
+  User,
+  TrendingUp,
+  HelpCircle,
+  FileCheck,
+  Mail,
+  ShoppingCart,
+  Heart,
+  ChevronLeft,
+  ChevronRight,
+  RefreshCw,
+  MessageSquare,
+  Video,
+  DollarSign,
+  Settings,
+} from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
+
+interface TableInfo {
+  name: string;
+  displayName: string;
+  icon: string;
+  recordCount: number;
+  tableName: string;
+  error?: string;
+}
+
+interface TableData {
+  tableName: string;
+  records: any[];
+  pagination: {
+    currentPage: number;
+    totalPages: number;
+    totalRecords: number;
+    limit: number;
+  };
+}
+
+const iconMap = {
+  Users,
+  BookOpen,
+  Calendar,
+  Receipt,
+  FileText,
+  Bell,
+  Smartphone,
+  Award,
+  Gamepad2,
+  User,
+  TrendingUp,
+  HelpCircle,
+  FileCheck,
+  Mail,
+  ShoppingCart,
+  Heart,
+  MessageSquare,
+  Video,
+  DollarSign,
+  Settings,
+};
+
+const DatabaseViewer: React.FC = () => {
+  const [selectedTable, setSelectedTable] = useState<string | null>(null);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [sortBy, setSortBy] = useState('');
+  const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
+  const [selectedRecord, setSelectedRecord] = useState<any>(null);
+  const [showRecordDialog, setShowRecordDialog] = useState(false);
+
+  // Fetch all tables
+  const {
+    data: tablesData,
+    isLoading: tablesLoading,
+    error: tablesError,
+    refetch: refetchTables,
+  } = useQuery({
+    queryKey: ['admin-tables'],
+    queryFn: async () => {
+      const response = await fetch(
+        `${import.meta.env.VITE_API_BASE_URL || 'http://localhost:5001/api'}/admin/data/tables`,
+        {
+          headers: {
+            Authorization: `Bearer ${localStorage.getItem('token') || ''}`,
+            'Content-Type': 'application/json',
+          },
+        }
+      );
+      if (!response.ok) throw new Error('Failed to fetch tables');
+      return await response.json();
+    },
+    refetchInterval: 30000, // Refetch every 30 seconds
+  });
+
+  // Fetch specific table data
+  const {
+    data: tableData,
+    isLoading: tableLoading,
+    error: tableError,
+  } = useQuery({
+    queryKey: ['admin-table-data', selectedTable, currentPage, searchTerm, sortBy, sortOrder],
+    queryFn: async () => {
+      if (!selectedTable) return null;
+      const response = await fetch(
+        `${import.meta.env.VITE_API_BASE_URL || 'http://localhost:5001/api'}/admin/data/tables/${selectedTable}?page=${currentPage}&limit=50&search=${searchTerm}&sortBy=${sortBy}&sortOrder=${sortOrder}`,
+        {
+          headers: {
+            Authorization: `Bearer ${localStorage.getItem('token') || ''}`,
+            'Content-Type': 'application/json',
+          },
+        }
+      );
+      if (!response.ok) throw new Error('Failed to fetch table data');
+      return await response.json();
+    },
+    enabled: !!selectedTable,
+  });
+
+  const tables: TableInfo[] = tablesData?.data || [];
+  const currentTableData: TableData | undefined = tableData?.data;
+
+  const getIcon = (iconName: string) => {
+    const IconComponent = iconMap[iconName as keyof typeof iconMap] || Database;
+    return IconComponent;
+  };
+
+  const formatValue = (value: any, key: string): string => {
+    if (value === null) return 'NULL';
+    if (typeof value === 'boolean') return value ? 'TRUE' : 'FALSE';
+    if (typeof value === 'object') return JSON.stringify(value, null, 2);
+    if (typeof value === 'string' && value.length > 50) return `${value.substring(0, 50)}...`;
+    return String(value);
+  };
+
+  const handleTableSelect = (tableName: string) => {
+    setSelectedTable(tableName);
+    setCurrentPage(1);
+    setSearchTerm('');
+    setSortBy('');
+    setSortOrder('asc');
+  };
+
+  return (
+    <div className='min-h-screen bg-gradient-to-br from-slate-900 via-gray-900 to-black p-6'>
+      {/* Header */}
+      <div className='mb-8'>
+        <div className='bg-gradient-to-br from-slate-800 via-purple-800 to-slate-900 rounded-2xl p-8 text-white shadow-2xl relative overflow-hidden'>
+          <div className='absolute inset-0 bg-[radial-gradient(circle_at_center,_rgba(255,255,255,0.1)_0%,_transparent_70%)]'></div>
+          <div className='flex items-center justify-between relative z-10'>
+            <div>
+              <h1 className='text-3xl font-bold mb-2'>Database Viewer</h1>
+              <p className='text-slate-200 text-lg'>
+                View and analyze all platform data in real-time
+              </p>
+            </div>
+            <div className='hidden md:block'>
+              <div className='w-20 h-20 bg-white/10 rounded-full flex items-center justify-center backdrop-blur-sm'>
+                <Database className='w-10 h-10 text-white' />
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className='grid grid-cols-1 lg:grid-cols-4 gap-6'>
+        {/* Sidebar - Table List */}
+        <div className='lg:col-span-1'>
+          <Card className='border-0 shadow-xl bg-gray-800/90 backdrop-blur-sm h-fit sticky top-6'>
+            <CardHeader className='pb-4'>
+              <CardTitle className='text-white flex items-center gap-2'>
+                <Database className='w-5 h-5' />
+                Database Tables
+              </CardTitle>
+              <CardDescription className='text-gray-300'>
+                {tables.length} tables • Click to view data
+              </CardDescription>
+            </CardHeader>
+            <CardContent className='pt-0'>
+              <ScrollArea className='h-96'>
+                <div className='space-y-2'>
+                  {tablesLoading ? (
+                    <div className='flex items-center justify-center py-8'>
+                      <Loader2 className='w-6 h-6 animate-spin text-gray-400' />
+                    </div>
+                  ) : tablesError ? (
+                    <div className='text-red-400 text-sm p-4 bg-red-900/20 rounded-lg border border-red-700'>
+                      <AlertCircle className='w-4 h-4 inline mr-2' />
+                      Error loading tables
+                    </div>
+                  ) : (
+                    tables.map(table => {
+                      const IconComponent = getIcon(table.icon);
+                      return (
+                        <div
+                          key={table.name}
+                          onClick={() => {
+                            handleTableSelect(table.name);
+                          }}
+                          className={`p-3 rounded-lg cursor-pointer transition-all duration-200 border ${
+                            selectedTable === table.name
+                              ? 'bg-purple-600/20 border-purple-500 text-white'
+                              : 'bg-gray-700/50 border-gray-600 text-gray-300 hover:bg-gray-600/50 hover:text-white'
+                          }`}
+                        >
+                          <div className='flex items-center gap-3'>
+                            <IconComponent className='w-4 h-4 flex-shrink-0' />
+                            <div className='flex-1 min-w-0'>
+                              <p className='font-medium text-sm truncate'>{table.displayName}</p>
+                              <p className='text-xs text-gray-400'>
+                                {table.recordCount.toLocaleString()} records
+                              </p>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </ScrollArea>
+            </CardContent>
+          </Card>
+        </div>
+
+        {/* Main Content - Table Data */}
+        <div className='lg:col-span-3'>
+          {selectedTable ? (
+            <>
+              {/* Table Header */}
+              <Card className='border-0 shadow-xl bg-gray-800/90 backdrop-blur-sm mb-6'>
+                <CardHeader>
+                  <div className='flex items-center justify-between'>
+                    <div>
+                      <CardTitle className='text-white flex items-center gap-2'>
+                        {React.createElement(
+                          getIcon(tables.find(t => t.name === selectedTable)?.icon || 'Database'),
+                          { className: 'w-5 h-5' }
+                        )}
+                        {tables.find(t => t.name === selectedTable)?.displayName || selectedTable}
+                      </CardTitle>
+                      <CardDescription className='text-gray-300'>
+                        {currentTableData?.pagination.totalRecords.toLocaleString()} total records
+                      </CardDescription>
+                    </div>
+                    <div className='flex items-center gap-2'>
+                      <Button
+                        size='sm'
+                        variant='outline'
+                        className='border-gray-600 text-gray-300 hover:bg-gray-700'
+                        onClick={() => refetchTables()}
+                      >
+                        <RefreshCw className='w-4 h-4 mr-1' />
+                        Refresh
+                      </Button>
+                      <Button
+                        size='sm'
+                        variant='outline'
+                        className='border-blue-600 text-blue-400 hover:bg-blue-900/20'
+                      >
+                        <Download className='w-4 h-4 mr-1' />
+                        Export
+                      </Button>
+                    </div>
+                  </div>
+                </CardHeader>
+                <CardContent>
+                  {/* Search and Filters */}
+                  <div className='flex flex-col md:flex-row gap-4 mb-4'>
+                    <div className='relative flex-1'>
+                      <Search className='absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-4 h-4' />
+                      <Input
+                        placeholder='Search records...'
+                        value={searchTerm}
+                        onChange={e => {
+                          setSearchTerm(e.target.value);
+                        }}
+                        className='pl-10 bg-gray-700 border-gray-600 text-white'
+                      />
+                    </div>
+                    <Select value={sortBy} onValueChange={setSortBy}>
+                      <SelectTrigger className='w-40 bg-gray-700 border-gray-600 text-white'>
+                        <SelectValue placeholder='Sort by' />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value='id'>ID</SelectItem>
+                        <SelectItem value='createdAt'>Created Date</SelectItem>
+                        <SelectItem value='updatedAt'>Updated Date</SelectItem>
+                      </SelectContent>
+                    </Select>
+                    <Select
+                      value={sortOrder}
+                      onValueChange={(value: 'asc' | 'desc') => {
+                        setSortOrder(value);
+                      }}
+                    >
+                      <SelectTrigger className='w-32 bg-gray-700 border-gray-600 text-white'>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value='asc'>Ascending</SelectItem>
+                        <SelectItem value='desc'>Descending</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  {/* Pagination */}
+                  {currentTableData && (
+                    <div className='flex items-center justify-between text-sm text-gray-400'>
+                      <span>
+                        Showing{' '}
+                        {(currentTableData.pagination.currentPage - 1) *
+                          currentTableData.pagination.limit +
+                          1}{' '}
+                        to{' '}
+                        {Math.min(
+                          currentTableData.pagination.currentPage *
+                            currentTableData.pagination.limit,
+                          currentTableData.pagination.totalRecords
+                        )}{' '}
+                        of {currentTableData.pagination.totalRecords.toLocaleString()} records
+                      </span>
+                      <div className='flex items-center gap-2'>
+                        <Button
+                          size='sm'
+                          variant='outline'
+                          className='border-gray-600 text-gray-300 hover:bg-gray-700'
+                          onClick={() => {
+                            setCurrentPage(prev => Math.max(1, prev - 1));
+                          }}
+                          disabled={currentPage === 1}
+                        >
+                          <ChevronLeft className='w-4 h-4' />
+                        </Button>
+                        <span className='text-white'>
+                          Page {currentTableData.pagination.currentPage} of{' '}
+                          {currentTableData.pagination.totalPages}
+                        </span>
+                        <Button
+                          size='sm'
+                          variant='outline'
+                          className='border-gray-600 text-gray-300 hover:bg-gray-700'
+                          onClick={() => {
+                            setCurrentPage(prev =>
+                              Math.min(currentTableData.pagination.totalPages, prev + 1)
+                            );
+                          }}
+                          disabled={currentPage === currentTableData.pagination.totalPages}
+                        >
+                          <ChevronRight className='w-4 h-4' />
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+
+              {/* Table Data */}
+              <Card className='border-0 shadow-xl bg-gray-800/90 backdrop-blur-sm'>
+                <CardContent className='p-0'>
+                  {tableLoading ? (
+                    <div className='flex items-center justify-center py-12'>
+                      <Loader2 className='w-8 h-8 animate-spin text-gray-400' />
+                      <span className='ml-3 text-gray-400'>Loading table data...</span>
+                    </div>
+                  ) : tableError ? (
+                    <div className='text-red-400 text-sm p-6 bg-red-900/20 rounded-lg border border-red-700'>
+                      <AlertCircle className='w-4 h-4 inline mr-2' />
+                      Error loading table data
+                    </div>
+                  ) : currentTableData && currentTableData.records.length > 0 ? (
+                    <div className='overflow-x-auto'>
+                      <Table>
+                        <TableHeader>
+                          <TableRow className='border-gray-700'>
+                            <TableHead className='text-gray-300'>ID</TableHead>
+                            {Object.keys(currentTableData.records[0]).map(columnKey => (
+                              <TableHead key={columnKey} className='text-gray-300'>
+                                {columnKey
+                                  .replace(/_/g, ' ')
+                                  .replace(/\b\w/g, l => l.toUpperCase())}
+                              </TableHead>
+                            ))}
+                            <TableHead className='text-gray-300'>Actions</TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {currentTableData.records.map((record, index) => (
+                            <TableRow key={record.id || index} className='border-gray-700'>
+                              <TableCell className='text-gray-300 font-mono text-sm'>
+                                {record.id}
+                              </TableCell>
+                              {Object.entries(record).map(([key, value]) => (
+                                <TableCell key={key} className='text-gray-300'>
+                                  <div
+                                    className='max-w-xs truncate'
+                                    title={formatValue(value, key)}
+                                  >
+                                    {formatValue(value, key)}
+                                  </div>
+                                </TableCell>
+                              ))}
+                              <TableCell>
+                                <Button
+                                  size='sm'
+                                  variant='outline'
+                                  className='border-gray-600 text-gray-300 hover:bg-gray-700'
+                                  onClick={() => {
+                                    setSelectedRecord(record);
+                                    setShowRecordDialog(true);
+                                  }}
+                                >
+                                  <Eye className='w-4 h-4' />
+                                </Button>
+                              </TableCell>
+                            </TableRow>
+                          ))}
+                        </TableBody>
+                      </Table>
+                    </div>
+                  ) : (
+                    <div className='text-center py-12'>
+                      <Database className='w-12 h-12 text-gray-400 mx-auto mb-4' />
+                      <p className='text-gray-400 mb-2'>No records found</p>
+                      <p className='text-gray-500 text-sm'>
+                        {searchTerm
+                          ? 'Try adjusting your search criteria'
+                          : 'This table appears to be empty'}
+                      </p>
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+            </>
+          ) : (
+            // No table selected
+            <Card className='border-0 shadow-xl bg-gray-800/90 backdrop-blur-sm'>
+              <CardContent className='p-12 text-center'>
+                <Database className='w-16 h-16 text-gray-400 mx-auto mb-4' />
+                <h3 className='text-xl font-semibold text-white mb-2'>Select a Table</h3>
+                <p className='text-gray-400 mb-6'>
+                  Choose a database table from the sidebar to view its data
+                </p>
+                <div className='grid grid-cols-2 md:grid-cols-4 gap-4 max-w-2xl mx-auto'>
+                  {tables.slice(0, 8).map(table => {
+                    const IconComponent = getIcon(table.icon);
+                    return (
+                      <div
+                        key={table.name}
+                        onClick={() => {
+                          handleTableSelect(table.name);
+                        }}
+                        className='p-4 bg-gray-700/50 rounded-lg cursor-pointer hover:bg-gray-600/50 transition-all duration-200 border border-gray-600'
+                      >
+                        <IconComponent className='w-8 h-8 text-purple-400 mx-auto mb-2' />
+                        <p className='text-sm font-medium text-white'>{table.displayName}</p>
+                        <p className='text-xs text-gray-400'>{table.recordCount} records</p>
+                      </div>
+                    );
+                  })}
+                </div>
+              </CardContent>
+            </Card>
+          )}
+        </div>
+      </div>
+
+      {/* Record Detail Dialog */}
+      <Dialog open={showRecordDialog} onOpenChange={setShowRecordDialog}>
+        <DialogContent className='bg-gray-800 border-gray-700 max-w-4xl max-h-[80vh] overflow-y-auto'>
+          <DialogHeader>
+            <DialogTitle className='text-white'>Record Details</DialogTitle>
+            <DialogDescription className='text-gray-300'>
+              Complete information for the selected record
+            </DialogDescription>
+          </DialogHeader>
+          {selectedRecord && (
+            <div className='space-y-4'>
+              <div className='bg-gray-700/50 rounded-lg p-4 border border-gray-600'>
+                <h4 className='font-medium text-white mb-3'>Raw Data</h4>
+                <pre className='text-xs text-gray-300 overflow-x-auto bg-gray-900 p-3 rounded border border-gray-600'>
+                  {JSON.stringify(selectedRecord, null, 2)}
+                </pre>
+              </div>
+              <div className='grid grid-cols-1 md:grid-cols-2 gap-4'>
+                {Object.entries(selectedRecord).map(([key, value]) => (
+                  <div key={key} className='bg-gray-700/50 rounded-lg p-3 border border-gray-600'>
+                    <div className='text-xs font-medium text-gray-400 mb-1'>
+                      {key.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase())}
+                    </div>
+                    <div className='text-sm text-white break-all'>{formatValue(value, key)}</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+};
+
+export default DatabaseViewer;

@@ -1,0 +1,206 @@
+import React, { useState, useEffect } from 'react';
+import { useParams, useNavigate } from 'react-router-dom';
+import { useAuthStore } from '@/stores/authStore';
+import { useToast } from '@/hooks/use-toast';
+
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Video, Users, Clock, Calendar, ArrowLeft, MessageCircle } from 'lucide-react';
+
+const LiveClass = () => {
+  const { id } = useParams<{ id: string }>();
+  const navigate = useNavigate();
+  const { user } = useAuthStore();
+  const { toast } = useToast();
+  const [classData, setClassData] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetchLiveClass();
+  }, [id]);
+
+  const fetchLiveClass = async () => {
+    try {
+      setLoading(true);
+      // Mock data since WebSocket functionality is removed
+      setClassData({
+        _id: id,
+        batch: {
+          _id: id,
+          name: 'Sample Live Class',
+          course: {
+            title: 'Sample Course',
+            description: 'This is a sample course for demonstration',
+          },
+        },
+        scheduleId: 'schedule_123',
+        status: 'ended', // Since WebSocket is removed, no live functionality
+        startTime: new Date(),
+        endTime: new Date(Date.now() + 60 * 60 * 1000),
+      });
+    } catch (err: any) {
+      setError(err.message || 'Failed to load live class');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleEndClass = async () => {
+    try {
+      toast({
+        title: 'Class Ended',
+        description: 'The live class has been ended successfully.',
+      });
+      navigate('/dashboard');
+    } catch (error: any) {
+      toast({
+        title: 'Error',
+        description: error.message || 'Failed to end class',
+        variant: 'destructive',
+      });
+    }
+  };
+
+  if (loading) {
+    return (
+      <Layout>
+        <div className='flex items-center justify-center min-h-[60vh]'>
+          <div className='text-center'>
+            <div className='animate-spin rounded-full h-12 w-12 border-b-2 border-blue-500 mx-auto mb-4'></div>
+            <p className='text-gray-600'>Loading live class...</p>
+          </div>
+        </div>
+      </Layout>
+    );
+  }
+
+  if (error) {
+    return (
+      <Layout>
+        <Card className='w-96 mx-auto'>
+          <CardHeader>
+            <CardTitle className='text-red-600'>Error</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <p className='text-gray-600 mb-4'>{error}</p>
+            <Button
+              onClick={() => {
+                navigate('/student/batches');
+              }}
+              variant='outline'
+            >
+              <ArrowLeft className='w-4 h-4 mr-2' />
+              Back to Batches
+            </Button>
+          </CardContent>
+        </Card>
+      </Layout>
+    );
+  }
+
+  if (!classData) {
+    return (
+      <Layout>
+        <Card className='w-96 mx-auto'>
+          <CardHeader>
+            <CardTitle>Class Not Found</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <Button
+              onClick={() => {
+                navigate('/student/batches');
+              }}
+              variant='outline'
+            >
+              <ArrowLeft className='w-4 h-4 mr-2' />
+              Back to Batches
+            </Button>
+          </CardContent>
+        </Card>
+      </Layout>
+    );
+  }
+
+  return (
+    <Layout>
+      <div className='space-y-6'>
+        {/* Header */}
+        <div className='bg-white border-b px-6 py-4'>
+          <div className='flex items-center justify-between'>
+            <div className='flex items-center gap-4'>
+              <Button
+                onClick={() => {
+                  navigate('/student/batches');
+                }}
+                variant='ghost'
+                size='sm'
+              >
+                <ArrowLeft className='w-4 h-4 mr-2' />
+                Back
+              </Button>
+              <div>
+                <h1 className='text-xl font-semibold'>{classData.batch.name}</h1>
+                <div className='flex items-center gap-2 text-sm text-gray-600'>
+                  <Calendar className='w-4 h-4' />
+                  {classData.batch.course.title}
+                  <span
+                    className={`px-2 py-1 rounded text-xs font-medium ${
+                      classData.status === 'live'
+                        ? 'bg-green-100 text-green-800'
+                        : 'bg-gray-100 text-gray-800'
+                    }`}
+                  >
+                    {classData.status}
+                  </span>
+                </div>
+              </div>
+            </div>
+            <div className='flex items-center gap-2'>
+              <div className='flex items-center gap-1 text-sm text-gray-600'>
+                <Users className='w-4 h-4' />0
+              </div>
+              <div className='flex items-center gap-1 text-sm text-gray-600'>
+                <Clock className='w-4 h-4' />
+                {new Date(classData.startTime).toLocaleTimeString()}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Main Content */}
+        <div className='flex-1 flex items-center justify-center p-8'>
+          <Card className='w-full max-w-2xl'>
+            <CardHeader className='text-center'>
+              <Video className='w-16 h-16 mx-auto mb-4 text-gray-400' />
+              <CardTitle className='text-2xl'>Live Class Not Available</CardTitle>
+              <CardDescription className='text-lg'>
+                WebSocket functionality has been removed from this application.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className='text-center space-y-4'>
+              <p className='text-gray-600'>
+                This live class feature requires real-time WebSocket connections which have been
+                disabled.
+              </p>
+              <div className='flex justify-center gap-4'>
+                <Button
+                  onClick={() => {
+                    navigate('/student/batches');
+                  }}
+                  variant='outline'
+                >
+                  <ArrowLeft className='w-4 h-4 mr-2' />
+                  Back to Batches
+                </Button>
+                <Button onClick={handleEndClass}>End Class</Button>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      </div>
+    </Layout>
+  );
+};
+
+export default LiveClass;
